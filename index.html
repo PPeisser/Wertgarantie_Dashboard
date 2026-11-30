@@ -2162,6 +2162,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
       <button class="btn btn-blue" id="adminImportChooseDg" style="text-align:left">🛡️ Deckungsgrad <span style="font-weight:600;opacity:.75;font-size:12px">(vertraulich)</span></button>
       <button class="btn btn-blue" id="adminImportChooseStorno" style="text-align:left">📉 Stornoquoten AKP</button>
       <button class="btn btn-blue" id="adminImportChooseProfiTraining" style="text-align:left">🎓 Profi-Training-Teilnehmerliste</button>
+      <button class="btn btn-ghost" id="adminBfBackfillBtn" style="text-align:left">🧮 Beitragsfrei-Historie AKP nachrechnen <span style="font-weight:600;opacity:.75;font-size:12px">(aus allen gespeicherten Tagesdateien)</span></button>
     </div>
     <button class="btn btn-ghost" id="adminImportChoiceClose" style="width:100%">Abbrechen</button>
   </div>
@@ -5886,7 +5887,7 @@ function mergeSnapshot(snap){
     // Nutzervorgabe 28.11.2026: 3-für-2-Quote (LJ) je AKP und Berichtstag
     // festhalten - nur für AKP mit Produktion an diesem Tag (hält den
     // Speicherstand klein), Grundlage für das Tages-PDF der AKP-Zuordnung.
-    if(a.vt>0&&a.q3fuer2!=null){ if(!state.dailyAKPq3) state.dailyAKPq3={}; if(!state.dailyAKPq3[k]) state.dailyAKPq3[k]={}; state.dailyAKPq3[k][snap.vortag]=a.q3fuer2; }
+    if(a.vt>0&&a.q3fuer2!=null){ if(!state.dailyAKPq3) state.dailyAKPq3={}; if(!state.dailyAKPq3[k]) state.dailyAKPq3[k]={}; state.dailyAKPq3[k][snap.vortag]=Math.round(a.q3fuer2*10000)/10000; }
     // Nutzervorgabe 30.11.2026: beitragsfreie Verträge je AKP und Tag. Die
     // Einspielung liefert je AKP nur die 3-für-2-Quote LJ und die LJ-
     // Produktion -> beitragsfrei LJ = Quote x LJ (wie beim FH: Quote =
@@ -10845,6 +10846,75 @@ function renderAkpGruppe(){
 // gewählten Tag, Monat bis zu diesem Tag und 3-für-2-Quote (LJ). Die Quote
 // stammt aus der Tageshistorie (state.dailyAKPq3, ab 28.11.2026 erfasst) -
 // fehlt sie für den Tag, wird der aktuelle Wert verwendet und markiert.
+// Beitragsfrei-Historie je AKP nachrechnen (Nutzervorgabe 30.11.2026: "ich
+// brauche die pro Tag" - auch rückwirkend). Lädt ALLE gespeicherten
+// Tagesdateien (pending_imports + Storage "mail-imports", ab 14.08.2026),
+// liest je Datei und AKP 3-für-2-Quote LJ und LJ-Produktion (parseAuswertung)
+// und berechnet daraus chronologisch: beitragsfrei LJ = Quote x LJ, Tageswert
+// = Zuwachs ggü. der vorherigen Datei (Jahreswechsel: LJ-Wert selbst).
+// Schreibt state.dailyAKPbf, state.dailyAKPq3 und state.akpBfLast komplett
+// neu (idempotent, beliebig oft ausführbar). Liegt zwischen zwei Dateien
+// eine Lücke (fehlende Einspielung), landet der Zuwachs auf dem nächsten
+// vorhandenen Tag.
+let bfBackfillBusy=false;
+async function backfillAkpBeitragsfreiHistory(){
+  if(bfBackfillBusy||!(sb&&supaUser)) return;
+  if(!confirm("Beitragsfreie Verträge je AKP und Tag aus allen gespeicherten Tagesdateien neu berechnen? Das dauert ca. 1–2 Minuten.")) return;
+  bfBackfillBusy=true;
+  try{
+    if(!EMPLOYEES.length) await loadEmployees();
+    const {data:rows,error}=await sb.from("pending_imports").select("id,filename,storage_path,received_at,status")
+      .eq("status","processed").order("received_at",{ascending:true});
+    if(error) throw error;
+    const files=(rows||[]).filter(r=>r.storage_path&&/produktion/i.test(r.filename||""));
+    if(!files.length){ toast("Keine gespeicherten Tagesdateien gefunden."); return; }
+    const byDay={}; // vortag -> {k: {bf,q3,vt}}
+    let done=0, skipped=0;
+    for(const f of files){
+      done++;
+      toast(`Beitragsfrei-Historie: Datei ${done} von ${files.length} …`);
+      try{
+        const {data:blob,error:dlErr}=await sb.storage.from("mail-imports").download(f.storage_path);
+        if(dlErr||!blob){ skipped++; continue; }
+        const wb=XLSX.read(await blob.arrayBuffer(),{type:"array",cellDates:true});
+        const snap=parseAuswertung(wb);
+        if(!snap||!snap.vortag||!snap.akp){ skipped++; continue; }
+        const day=byDay[snap.vortag]={};
+        for(const a of snap.akp){
+          if(a.q3fuer2==null||a.lj==null) continue;
+          const k=a.nr||a.name+"@"+a.firma;
+          day[k]={bf:Math.round(a.q3fuer2*a.lj),q3:Math.round(a.q3fuer2*10000)/10000,vt:a.vt||0};
+        }
+      }catch(e){ console.error("Beitragsfrei-Historie (Datei "+f.filename+"):",e); skipped++; }
+    }
+    const days=Object.keys(byDay).sort();
+    const dailyBf={}, dailyQ3={}, last={};
+    for(const d of days){
+      for(const [k,v] of Object.entries(byDay[d])){
+        const prev=last[k];
+        if(v.vt>0){
+          if(!dailyQ3[k]) dailyQ3[k]={};
+          dailyQ3[k][d]=v.q3;
+          if(prev){
+            if(!dailyBf[k]) dailyBf[k]={};
+            dailyBf[k][d]=prev.d.slice(0,4)===d.slice(0,4)?Math.max(0,v.bf-prev.bf):v.bf;
+          }
+        }
+        last[k]={d,bf:v.bf,prevD:prev?prev.d:null,prevBf:prev?prev.bf:null};
+      }
+    }
+    await withStateLock(async()=>{
+      state.dailyAKPbf=dailyBf; state.dailyAKPq3=dailyQ3; state.akpBfLast=last;
+      await saveData();
+    });
+    const nDays=Object.values(dailyBf).reduce((s2,m)=>s2+Object.keys(m).length,0);
+    toast(`✓ Beitragsfrei-Historie berechnet: ${days.length} Tage, ${Object.keys(dailyBf).length} AKP, ${nDays} Tageswerte${skipped?` (${skipped} Dateien übersprungen)`:""}`);
+    if(!$("akpGruppeModal").classList.contains("hidden")) renderAkpGruppe();
+  }catch(e){
+    console.error("backfillAkpBeitragsfreiHistory failed:",e);
+    toast("Nachrechnen fehlgeschlagen: "+(e.message||e));
+  }finally{ bfBackfillBusy=false; }
+}
 let akpGruppeDayPdfBusy=false;
 async function exportAkpGruppeDayPdf(dayIso){
   if(akpGruppeDayPdfBusy) return;
@@ -16072,6 +16142,7 @@ $("profiTrainingFileInput").onchange=async e=>{ if(e.target.files.length){ await
 $("adminImportBtn").onclick=()=>$("adminImportChoiceModal").classList.remove("hidden");
 $("adminImportChoiceClose").onclick=()=>$("adminImportChoiceModal").classList.add("hidden");
 $("adminImportChooseTagesreport").onclick=()=>{ $("adminImportChoiceModal").classList.add("hidden"); pickFiles(); };
+$("adminBfBackfillBtn").onclick=()=>{ $("adminImportChoiceModal").classList.add("hidden"); backfillAkpBeitragsfreiHistory(); };
 $("adminImportChooseAkq").onclick=()=>{ $("adminImportChoiceModal").classList.add("hidden"); $("akqFileInput").click(); };
 $("adminImportChooseFhSegment").onclick=()=>{ $("adminImportChoiceModal").classList.add("hidden"); $("fhSegmentFileInput").click(); };
 $("adminImportChooseMiete").onclick=()=>{ $("adminImportChoiceModal").classList.add("hidden"); $("mieteFileInput").click(); };
