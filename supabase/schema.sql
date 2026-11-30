@@ -1138,3 +1138,11 @@ grant execute on function public.fh_sync_letzter_besuch(jsonb) to authenticated;
 -- akp_contacts_weitere_zuordnung, live seit 14.11.2026).
 alter table public.akp_contacts add column if not exists weitere_zuordnung text;
 create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_contacts (weitere_zuordnung) where weitere_zuordnung is not null;
+
+-- 30.11.2026: AKP "Weitere Zuordnung" -> "Gruppen" (Mehrfachnennung)
+-- Migration akp_contacts_gruppen (live eingespielt): Spalte gruppen text[]
+-- (aus weitere_zuordnung befüllt, GIN-Index), Trigger
+-- trg_akp_contacts_sync_gruppen (ältere Clients schreiben nur
+-- weitere_zuordnung -> gruppen wird nachgezogen), RPC
+-- akp_gruppe_rename(p_old,p_new) (security definer, ersetzt in allen AKP +
+-- auswertung_subscriptions vom Typ akp_weitere_zuordnung).

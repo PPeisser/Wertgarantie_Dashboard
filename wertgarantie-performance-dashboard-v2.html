@@ -647,6 +647,10 @@ td .betr{font-size:11px;color:var(--muted)}
 .ac-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 18px}
 .ac-lbl{display:block;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);margin-bottom:3px}
 .ac-val{font-size:14px;font-weight:700;color:var(--ink)}
+/* AKP-Gruppen als Felder (Nutzervorgabe 30.11.2026) */
+.akp-gruppe-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--wg-blue);background:#E6F5FC;color:var(--wg-navy);border-radius:999px;padding:5px 11px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}
+.akp-gruppe-chip:hover{background:#D3EEFA}
+.akp-gruppe-chip .x{border:none;background:none;cursor:pointer;font-size:14px;line-height:1;color:var(--muted);padding:0}
 /* AKP-Peer-Vergleich (renderAkpPeerCompare) */
 .acp-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
 .acp-card{border:1px solid #ECF2F6;border-radius:8px;padding:10px 12px}
@@ -1535,7 +1539,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
 <div class="modal-bg hidden" id="akpGruppeModal">
   <div class="modal wide">
     <div style="display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-bottom:10px">
-      <h3 id="akpGruppeTitle" style="margin:0">Weitere Zuordnung (AKP)</h3>
+      <h3 id="akpGruppeTitle" style="margin:0">Gruppe</h3>
       <span style="display:flex;gap:8px">
         <button class="btn btn-ghost no-print" id="akpGruppePdfBtn" style="padding:7px 12px">⬇ PDF</button>
         <button class="btn btn-ghost" id="akpGruppeClose" style="padding:7px 12px">✕ Schließen</button>
@@ -1689,7 +1693,6 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
     <div style="display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-bottom:2px">
       <span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <h3 id="acName" style="margin:0">AKP</h3>
-        <button class="btn btn-ghost hidden" id="acGruppeBtn" style="padding:4px 9px;font-size:11.5px">👥 Alle AKP dieser Zuordnung ⤢</button>
       </span>
       <button class="btn btn-ghost" id="acClose" style="padding:7px 12px">✕ Schließen</button>
     </div>
@@ -1703,7 +1706,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
         <div><span class="ac-lbl">Aktionsteilnahme</span><div class="ac-val" id="acAktView">–</div></div>
         <div><span class="ac-lbl">Profi-Training</span><div class="ac-val" id="acTrainView">–</div></div>
         <div><span class="ac-lbl">Letzte Produktion</span><div class="ac-val" id="acLastProdView">–</div></div>
-        <div id="acWeitereZuordnungViewRow" class="hidden"><span class="ac-lbl">Weitere Zuordnung</span><div class="ac-val" id="acWeitereZuordnungView">–</div></div>
+        <div id="acWeitereZuordnungViewRow" class="hidden" style="grid-column:1/-1"><span class="ac-lbl">Gruppen <span style="text-transform:none;font-weight:600;letter-spacing:0">(antippen = Übersicht)</span></span><div id="acWeitereZuordnungView" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:3px"></div></div>
       </div>
       <div id="acGesperrtNotice" class="hidden" style="margin-top:14px;border-left:4px solid var(--neg);background:#FDF1F4;border-radius:8px;padding:10px 14px">
         <div style="font-weight:800;color:var(--neg);font-size:12px">🔒 Datensatz gesperrt (DSGVO)</div>
@@ -1732,21 +1735,19 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
           </select>
         </div>
       </div>
+      <!-- Nutzervorgabe 30.11.2026: "Gruppen" (vorher "Weitere Zuordnung"),
+           Mehrfachnennungen möglich. -->
       <div style="margin-top:14px">
-        <label class="nw-check" for="acWeitereZuordnungChk"><input type="checkbox" id="acWeitereZuordnungChk"> Weitere Zuordnung aktivieren</label>
-        <div id="acWeitereZuordnungFields" class="hidden" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
-          <div style="flex:1;min-width:160px">
-            <div style="display:flex;justify-content:space-between;align-items:center">
-              <label class="ac-lbl" for="acWeitereZuordnungSelect">Auswahl</label>
-              <button type="button" id="acWeitereZuordnungManageBtn" class="btn btn-ghost" style="padding:2px 9px;font-size:11px">Verwalten</button>
-            </div>
-            <select id="acWeitereZuordnungSelect"></select>
-            <div id="acWeitereZuordnungManageList" class="hidden" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
-          </div>
-          <div style="flex:1;min-width:160px">
-            <label class="ac-lbl" for="acWeitereZuordnungNeu">oder neuer Wert (wird für alle AKP als Auswahl übernommen)</label>
-            <input id="acWeitereZuordnungNeu" autocomplete="off">
-          </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <span class="ac-lbl" style="margin:0">Gruppen</span>
+          <button type="button" id="acWeitereZuordnungManageBtn" class="btn btn-ghost" style="padding:2px 9px;font-size:11px">Verwalten</button>
+        </div>
+        <div id="acWeitereZuordnungManageList" class="hidden" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+        <div id="acGruppenEditChips" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center">
+          <select id="acWeitereZuordnungSelect" style="flex:1;min-width:160px"></select>
+          <input id="acWeitereZuordnungNeu" autocomplete="off" placeholder="oder neue Gruppe anlegen …" style="flex:1;min-width:160px">
+          <button type="button" id="acGruppeAddBtn" class="btn btn-ghost" style="padding:6px 12px">+ Hinzufügen</button>
         </div>
       </div>
       <div class="actions" style="margin-top:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
@@ -2430,7 +2431,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
         <button class="btn btn-ghost auswertung-type-btn" data-typ="filialbetriebe" style="flex:1;min-width:160px;padding:14px"><span style="display:flex;flex-direction:column;gap:3px"><span>🏪 Filialbetriebe</span><small style="font-weight:600;opacity:.75">eine Filialkette</small></span></button>
         <button class="btn btn-ghost auswertung-type-btn" data-typ="fachhaendler" style="flex:1;min-width:160px;padding:14px"><span style="display:flex;flex-direction:column;gap:3px"><span>🏬 Fachhändler</span><small style="font-weight:600;opacity:.75">ein oder mehrere FH</small></span></button>
         <button class="btn btn-ghost auswertung-type-btn" data-typ="akp" style="flex:1;min-width:160px;padding:14px"><span style="display:flex;flex-direction:column;gap:3px"><span>🧑‍💼 AKP (Aktivpartner)</span><small style="font-weight:600;opacity:.75">ein oder mehrere AKP</small></span></button>
-        <button class="btn btn-ghost auswertung-type-btn" data-typ="akp_weitere_zuordnung" style="flex:1;min-width:160px;padding:14px"><span style="display:flex;flex-direction:column;gap:3px"><span>➕ Weitere Zuordnung (AKP)</span><small style="font-weight:600;opacity:.75">alle AKP mit diesem Wert, gemeinsam ausgewertet</small></span></button>
+        <button class="btn btn-ghost auswertung-type-btn" data-typ="akp_weitere_zuordnung" style="flex:1;min-width:160px;padding:14px"><span style="display:flex;flex-direction:column;gap:3px"><span>👥 Gruppe (AKP)</span><small style="font-weight:600;opacity:.75">alle AKP dieser Gruppe, gemeinsam ausgewertet</small></span></button>
         <button class="btn btn-ghost auswertung-type-btn hidden" id="auswertungTrainingBtn" data-typ="training" style="flex:1;min-width:160px;padding:14px"><span style="display:flex;flex-direction:column;gap:3px"><span>🎓 Trainingsauswertungen</span><small style="font-weight:600;opacity:.75">aktive &amp; abgeschlossene Trainereinsätze</small></span></button>
       </div>
     </div>
@@ -3450,7 +3451,7 @@ async function renderAdminTrainerberichteList(){
 // Pausieren/Reaktivieren, Löschen (nur ohne Sende-Historie, sonst nur
 // Deaktivieren - Historie bleibt erhalten), aufklappbare Sende-Historie mit
 // PDF-Download (Muster renderAdminTrainerberichteList()).
-const AUSWERTUNG_TYP_LABEL={kooperation:"Kooperation",weitere_zuordnung:"Weitere Zuordnung",filialbetriebe:"Filialbetriebe",fachhaendler:"Fachhändler",akp:"AKP",akp_weitere_zuordnung:"Weitere Zuordnung (AKP)"};
+const AUSWERTUNG_TYP_LABEL={kooperation:"Kooperation",weitere_zuordnung:"Weitere Zuordnung",filialbetriebe:"Filialbetriebe",fachhaendler:"Fachhändler",akp:"AKP",akp_weitere_zuordnung:"Gruppe (AKP)"};
 const AUSWERTUNG_INTERVAL_LABEL={daily:"Täglich",weekly:"Wöchentlich",monthly:"Monatlich",quarterly:"Quartal",yearly:"Jährlich"};
 async function renderAdminAuswertungAutoList(){
   const box=$("adminAuswertungAutoList");
@@ -6365,7 +6366,7 @@ async function loadAkpContactsIndex(){
   if(!(sb&&supaUser)) return;
   try{
     const rows=await fetchAllRowsParallel("akp_contacts",
-      "nr,vorname,nachname,firma,strasse,plz,ort,telefon,fh_nr,email,prod_monthly,prod_monthly_other,poquote_monthly,q3fuer2_monthly,gesperrt_am,storno_widerruf_quote,storno_erstpraemie_quote,storno_wegfall_quote,weitere_zuordnung",
+      "nr,vorname,nachname,firma,strasse,plz,ort,telefon,fh_nr,email,prod_monthly,prod_monthly_other,poquote_monthly,q3fuer2_monthly,gesperrt_am,storno_widerruf_quote,storno_erstpraemie_quote,storno_wegfall_quote,weitere_zuordnung,gruppen",
       q=>q.order("nr"));
     const idx={};
     // FH-Nr auf kanonische Nummer auflösen (FH-Duplikate zusammenführen,
@@ -10013,11 +10014,17 @@ async function loadWeitereZuordnungOptions(){
 // Kategorien sind andere als Händler-Kategorien wie "A1 Shop") und eigene
 // Ausblenden-Liste (dashboard_kv "akp_weitere_zuordnung_hidden").
 let akpWeitereZuordnungOptionsCache=null, akpWeitereZuordnungHiddenSet=new Set();
+// Gruppen eines AKP (neues Listenfeld gruppen, Fallback altes Einzelfeld).
+function akpGruppenOf(a){
+  if(!a) return [];
+  if(Array.isArray(a.gruppen)&&a.gruppen.length) return a.gruppen.filter(Boolean);
+  return a.weitere_zuordnung?[a.weitere_zuordnung]:[];
+}
 async function loadAkpWeitereZuordnungOptions(){
   const set=new Set();
   try{
-    const {data,error}=await sb.from("akp_contacts").select("weitere_zuordnung").not("weitere_zuordnung","is",null);
-    if(!error&&data) data.forEach(r=>{ if(r.weitere_zuordnung) set.add(r.weitere_zuordnung); });
+    const {data,error}=await sb.from("akp_contacts").select("gruppen,weitere_zuordnung").neq("gruppen","{}");
+    if(!error&&data) data.forEach(r=>akpGruppenOf(r).forEach(g=>set.add(g)));
   }catch(e){}
   akpWeitereZuordnungOptionsCache=[...set].sort((a,b)=>a.localeCompare(b,"de"));
   return akpWeitereZuordnungOptionsCache;
@@ -10078,6 +10085,21 @@ function renderZuordnungManageList(listId,pool,hiddenSet){
 // setzen, danach Pool + ggf. Hidden-Set (falls der alte Wert ausgeblendet
 // war) aktualisieren.
 async function renameZuordnungValue(column,oldVal,newVal,hiddenSet,hiddenKey,table){
+  if(table==="akp_contacts"){
+    // AKP-Gruppen sind Listen -> serverseitig ersetzen (inkl. Auswertungs-Abos)
+    try{
+      const {error}=await sb.rpc("akp_gruppe_rename",{p_old:oldVal,p_new:newVal});
+      if(error){ toast("Umbenennen fehlgeschlagen: "+error.message); return false; }
+    }catch(e){ toast("Umbenennen fehlgeschlagen."); return false; }
+    if(akpContactsIndex) for(const a of Object.values(akpContactsIndex)){
+      const g=akpGruppenOf(a);
+      if(g.includes(oldVal)){ a.gruppen=[...new Set(g.map(x=>x===oldVal?newVal:x))]; if(a.weitere_zuordnung===oldVal) a.weitere_zuordnung=newVal; }
+    }
+    if(akpContactCurrent){ const g=akpGruppenOf(akpContactCurrent); if(g.includes(oldVal)) akpContactCurrent.gruppen=[...new Set(g.map(x=>x===oldVal?newVal:x))]; }
+    if(typeof acGruppenEdit!=="undefined") acGruppenEdit=[...new Set(acGruppenEdit.map(x=>x===oldVal?newVal:x))];
+    if(hiddenSet.has(oldVal)){ hiddenSet.delete(oldVal); hiddenSet.add(newVal); await saveZuordnungHidden(hiddenKey,hiddenSet); }
+    return true;
+  }
   try{
     const {error}=await sb.from(table||"fh_contacts").update({[column]:newVal}).eq(column,oldVal);
     if(error){ toast("Umbenennen fehlgeschlagen: "+error.message); return false; }
@@ -10769,16 +10791,16 @@ function akpGruppeMonthOptions(per){
   if(s0&&s0.jahr&&s0.monat) yms.add(s0.jahr+"-"+String(s0.monat).padStart(2,"0"));
   return [...yms].sort().reverse();
 }
-async function openAkpGruppeModal(){
-  const value=akpContactCurrent&&akpContactCurrent.weitere_zuordnung;
+async function openAkpGruppeModal(gruppe){
+  const value=gruppe||akpGruppenOf(akpContactCurrent)[0];
   if(!value) return;
   akpGruppeValue=value; akpGruppeMembers=[];
-  $("akpGruppeTitle").textContent="Weitere Zuordnung (AKP): "+value;
+  $("akpGruppeTitle").textContent="Gruppe: "+value;
   $("akpGruppeBody").innerHTML=`<div class="empty-note">Lädt …</div>`;
   $("akpGruppeModal").classList.remove("hidden");
   if(!akpContactsIndex) await loadAkpContactsIndex();
   if(akpGruppeValue!==value) return;
-  akpGruppeMembers=Object.values(akpContactsIndex||{}).filter(a=>a.weitere_zuordnung===value&&!a.gesperrt_am);
+  akpGruppeMembers=Object.values(akpContactsIndex||{}).filter(a=>akpGruppenOf(a).includes(value)&&!a.gesperrt_am);
   const s0=state.latest;
   akpGruppeYm=(s0&&s0.jahr&&s0.monat)?s0.jahr+"-"+String(s0.monat).padStart(2,"0"):iso(new Date()).slice(0,7);
   renderAkpGruppe();
@@ -10817,9 +10839,9 @@ function akpGruppeBodyHtml(data,forPdf){
     </div>
     ${h4("Aufteilung nach AKP ("+year+")")}
     <div${B} style="overflow:auto;margin-bottom:18px"><table class="ac-yearly-table akg-tbl"><thead><tr><th>AKP</th><th class="r">Produktion</th><th class="r">Anteil</th><th class="r">Beitragsfrei</th><th class="r">3 für 2 (LJ)</th></tr></thead><tbody>${breakdown}</tbody></table></div>
-    ${h4("Produktion nach Monaten (gesamte Zuordnung)")}
+    ${h4("Produktion nach Monaten (gesamte Gruppe)")}
     <div${B} style="margin-bottom:18px">${fhMonthlyTableHtml(mergedAll)}</div>
-    ${yearly?h4("Jahresvergleich (gesamte Zuordnung)")+`<div${B} style="margin-bottom:18px">${yearly}</div>`:""}
+    ${yearly?h4("Jahresvergleich (gesamte Gruppe)")+`<div${B} style="margin-bottom:18px">${yearly}</div>`:""}
     <div${B} style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px">
       <div style="font-size:13px;font-weight:800;color:#062A3F">Produktion nach Tag${forPdf?" – "+MONATE[mSel-1]+" "+ySel:""}</div>
       ${forPdf?"":`<select id="akpGruppeYmSelect" style="padding:5px 8px;font-size:12.5px">${opts}</select>`}
@@ -10830,7 +10852,7 @@ function akpGruppeBodyHtml(data,forPdf){
 }
 function renderAkpGruppe(){
   const box=$("akpGruppeBody");
-  if(!akpGruppeMembers.length){ box.innerHTML=`<div class="empty-note">Keine (nicht gesperrten) AKP mit dieser Zuordnung gefunden.</div>`; return; }
+  if(!akpGruppeMembers.length){ box.innerHTML=`<div class="empty-note">Keine (nicht gesperrten) AKP in dieser Gruppe gefunden.</div>`; return; }
   const data=akpGruppeCompute(akpGruppeMembers);
   box.innerHTML=akpGruppeBodyHtml(data,false);
   const sel=$("akpGruppeYmSelect");
@@ -10964,7 +10986,7 @@ async function exportAkpGruppeDayPdf(dayIso){
     box.innerHTML=`
       <div class="pdf-block" style="border-bottom:2px solid #000;padding-bottom:10px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;gap:10px">
         <div>
-          <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.4px">Tagesproduktion · Weitere Zuordnung (AKP)</div>
+          <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.4px">Tagesproduktion · Gruppe (AKP)</div>
           <div style="font-size:20px;font-weight:900;margin-top:2px">${escapeHtml(akpGruppeValue)}</div>
           <div style="font-size:13px;font-weight:700;margin-top:2px">${dayLabel}</div>
         </div>
@@ -11010,7 +11032,7 @@ async function exportAkpGruppePdf(){
     box.innerHTML=`
       <div class="pdf-block" style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #009FE3;padding-bottom:12px;margin-bottom:18px">
         <div>
-          <div style="font-size:11px;font-weight:800;color:#009FE3;text-transform:uppercase;letter-spacing:.4px">Weitere Zuordnung (AKP)</div>
+          <div style="font-size:11px;font-weight:800;color:#009FE3;text-transform:uppercase;letter-spacing:.4px">Gruppe (AKP)</div>
           <div style="font-size:21px;font-weight:900;color:#062A3F;margin-top:2px">${escapeHtml(akpGruppeValue)}</div>
           <div style="font-size:12px;color:#5D7284;margin-top:3px">${data.per.length} AKP · Erstellt am: ${fmtNowDateTime()}</div>
         </div>
@@ -11020,7 +11042,7 @@ async function exportAkpGruppePdf(){
     document.body.appendChild(box);
     await new Promise(r=>setTimeout(r,30));
     const pdf=await pdfBoxRenderToPdf(box);
-    await finalizePdf(pdf,"AKP_Zuordnung_"+asciiFilenamePart(akpGruppeValue)+".pdf");
+    await finalizePdf(pdf,"AKP_Gruppe_"+asciiFilenamePart(akpGruppeValue)+".pdf");
   }catch(e){
     console.error("exportAkpGruppePdf failed:",e);
     toast("PDF-Erstellung fehlgeschlagen: "+(e.message||e));
@@ -11188,7 +11210,7 @@ function akpHeaderList(){
     const snapFh=s.fh&&s.fh[a.fh_nr];
     const name=[a.vorname,a.nachname].filter(Boolean).join(" ")||nr;
     out.push({nr,name,firma:a.firma||fh.name||"",ort:a.ort||fh.ort||"",fhNr:a.fh_nr||"",fhName:fh.name,emp:(snapFh&&snapFh.emp)||null,gesperrt:!!a.gesperrt_am,
-      hay:searchNorm([name,a.firma,a.strasse,a.plz,a.ort,a.telefon,a.email,nr,a.fh_nr,a.weitere_zuordnung,fh.name,fh.ort,snapFh&&snapFh.emp].filter(Boolean).join(" "))});
+      hay:searchNorm([name,a.firma,a.strasse,a.plz,a.ort,a.telefon,a.email,nr,a.fh_nr,akpGruppenOf(a).join(" "),fh.name,fh.ort,snapFh&&snapFh.emp].filter(Boolean).join(" "))});
   }
   for(const a of (s.akp||[])){
     if(!a.nr||seen.has(a.nr)||isAkpCampaignEntry(a.nr)) continue;
@@ -12564,7 +12586,7 @@ function selectAuswertungTyp(typ){
     filialbetriebe:"Filialbetrieb (Filialkette) suchen und auswählen.",
     fachhaendler:"Einen oder mehrere Fachhändler suchen und auswählen (Name, Ort oder FH-Nr.).",
     akp:"Einen oder mehrere Aktivpartner (AKP) suchen und auswählen (Name oder Firma).",
-    akp_weitere_zuordnung:"Wert der Weiteren Zuordnung (AKP) suchen und auswählen.",
+    akp_weitere_zuordnung:"AKP-Gruppe suchen und auswählen.",
   };
   $("auswertungSelectHint").textContent=hints[typ]||"";
   if(typ==="weitere_zuordnung"){
@@ -12665,7 +12687,7 @@ function proceedToAuswertungPeriod(){
   $("auswertungSelectStep").classList.add("hidden");
   $("auswertungPeriodStep").classList.remove("hidden");
   $("auswertungHint").textContent="";
-  const headerLbl={kooperation:"Kooperation: ",weitere_zuordnung:"Weitere Zuordnung: ",filialbetriebe:"Filialbetriebe: ",fachhaendler:"Fachhändler: ",akp:"AKP: ",akp_weitere_zuordnung:"Weitere Zuordnung (AKP): "}[auswertungTyp]||"";
+  const headerLbl={kooperation:"Kooperation: ",weitere_zuordnung:"Weitere Zuordnung: ",filialbetriebe:"Filialbetriebe: ",fachhaendler:"Fachhändler: ",akp:"AKP: ",akp_weitere_zuordnung:"Gruppe (AKP): "}[auswertungTyp]||"";
   const sel=AUSWERTUNG_SINGLE_TYPES.includes(auswertungTyp)?auswertungSingleValue:auswertungMultiKeys.map(k=>auswertungEntityLabel(k)).join("  •  ");
   $("auswertungPeriodHeader").textContent=headerLbl+sel;
   $("auswertungAkpChkRow").classList.toggle("hidden",auswertungTyp==="akp"||auswertungTyp==="akp_weitere_zuordnung");
@@ -12941,7 +12963,7 @@ async function auswertungLoadUnits(typ,singleVal,multiKeys){
     // Alle AKP mit diesem Wert (aus der vollständig geladenen AKP-Datenbank),
     // danach exakt wie eine AKP-Mehrfachauswahl aufbereitet.
     if(!akpContactsIndex) await loadAkpContactsIndex();
-    const nrs=Object.values(akpContactsIndex||{}).filter(a=>a.weitere_zuordnung===singleVal&&!a.gesperrt_am).map(a=>a.nr);
+    const nrs=Object.values(akpContactsIndex||{}).filter(a=>akpGruppenOf(a).includes(singleVal)&&!a.gesperrt_am).map(a=>a.nr);
     return auswertungLoadAkpUnits(nrs);
   }
   if(typ==="akp") return auswertungLoadAkpUnits(multiKeys);
@@ -13131,11 +13153,11 @@ function auswertungAkpAggregateSectionHtml(units,vonISO,bisISO,showVj,showVvj){
     ${auswertungBucketsChart(series,false)}
     ${auswertungVjVvjSectionHtml(series,showVj,showVvj)}
     <div class="pdf-block" style="margin-bottom:18px">
-      <div style="font-size:13px;font-weight:800;color:#062A3F;margin-bottom:10px">AKP mit dieser Zuordnung (sortiert nach Produktion im Zeitraum)</div>
+      <div style="font-size:13px;font-weight:800;color:#062A3F;margin-bottom:10px">AKP dieser Gruppe (sortiert nach Produktion im Zeitraum)</div>
       ${units.length?`<table style="width:100%;border-collapse:collapse;font-size:9.5px">
         <thead><tr style="color:#5D7284;text-align:left"><th>Name</th><th>Firma</th><th>FH-Nr.</th><th class="r">Produktion im Zeitraum</th><th class="r">PO-Quote</th><th class="r">3-für-2-Quote</th></tr></thead>
         <tbody>${rows}</tbody>
-      </table>`:`<div style="font-size:11px;color:#5D7284">Keine AKP mit dieser Zuordnung.</div>`}
+      </table>`:`<div style="font-size:11px;color:#5D7284">Keine AKP in dieser Gruppe.</div>`}
     </div>`;
 }
 function auswertungAggregateSectionHtml(units,vonISO,bisISO,showAkp,showVj,showVvj){
@@ -13204,7 +13226,7 @@ async function buildAuswertungPdfDoc(typ,singleVal,multiKeys,vonISO,bisISO,showA
   if(!(window.html2canvas&&window.jspdf&&window.jspdf.jsPDF)) throw new Error("PDF-Modul lädt noch – bitte in 2–3 Sekunden nochmals versuchen.");
   const units=await auswertungLoadUnits(typ,singleVal,multiKeys);
   const nowStr=fmtNowDateTime();
-  const typLabel={kooperation:"Kooperation",weitere_zuordnung:"Weitere Zuordnung",filialbetriebe:"Filialbetriebe",fachhaendler:"Fachhändler",akp:"AKP (Aktivpartner)",akp_weitere_zuordnung:"Weitere Zuordnung (AKP)"}[typ];
+  const typLabel={kooperation:"Kooperation",weitere_zuordnung:"Weitere Zuordnung",filialbetriebe:"Filialbetriebe",fachhaendler:"Fachhändler",akp:"AKP (Aktivpartner)",akp_weitere_zuordnung:"Gruppe (AKP)"}[typ];
   const titleVal=AUSWERTUNG_SINGLE_TYPES.includes(typ)?singleVal:(units.length===1?units[0].name:units.length+" ausgewählt");
   const periodTxt=fmtDate(vonISO)+" – "+fmtDate(bisISO);
   const filename=auswertungPdfFilename(typ,singleVal,multiKeys);
@@ -13304,7 +13326,7 @@ async function exportAuswertungPdf(typ,singleVal,multiKeys,vonISO,bisISO,showAkp
 async function buildAuswertungExcelModel(typ,singleVal,multiKeys,vonISO,bisISO,showAkp,showVj,showVvj){
   const units=await auswertungLoadUnits(typ,singleVal,multiKeys);
   const series=auswertungBuildSeries(units,vonISO,bisISO);
-  const typLabel={kooperation:"Kooperation",weitere_zuordnung:"Weitere Zuordnung",filialbetriebe:"Filialbetriebe",fachhaendler:"Fachhändler",akp:"AKP (Aktivpartner)",akp_weitere_zuordnung:"Weitere Zuordnung (AKP)"}[typ]||typ;
+  const typLabel={kooperation:"Kooperation",weitere_zuordnung:"Weitere Zuordnung",filialbetriebe:"Filialbetriebe",fachhaendler:"Fachhändler",akp:"AKP (Aktivpartner)",akp_weitere_zuordnung:"Gruppe (AKP)"}[typ]||typ;
   const titleVal=AUSWERTUNG_SINGLE_TYPES.includes(typ)?singleVal:(units.length===1?units[0].name:units.length+" ausgewählt");
   const isAkp=typ==="akp"||typ==="akp_weitere_zuordnung";
   const isAggregate=AUSWERTUNG_SINGLE_TYPES.includes(typ);
@@ -14840,9 +14862,10 @@ function renderAkpContactView(){
   $("acTrainView").textContent=c.training_status?(TRAINING_STATUS_LBL[c.training_status]||c.training_status):"Keines";
   const lastDay=akpLastProdDay(c.nr);
   $("acLastProdView").textContent=lastDay?fmtDate(lastDay):"Noch keine Tagesdaten erfasst";
-  $("acWeitereZuordnungViewRow").classList.toggle("hidden",!c.weitere_zuordnung);
-  $("acGruppeBtn").classList.toggle("hidden",!c.weitere_zuordnung);
-  $("acWeitereZuordnungView").textContent=c.weitere_zuordnung||"–";
+  const gruppen=akpGruppenOf(c);
+  $("acWeitereZuordnungViewRow").classList.toggle("hidden",!gruppen.length);
+  $("acWeitereZuordnungView").innerHTML=gruppen.map(g=>`<button type="button" class="akp-gruppe-chip" data-gruppe="${escapeHtml(g)}" title="Übersicht dieser Gruppe öffnen">👥 ${escapeHtml(g)} ⤢</button>`).join("");
+  $("acWeitereZuordnungView").querySelectorAll(".akp-gruppe-chip").forEach(b=>b.onclick=()=>openAkpGruppeModal(b.dataset.gruppe));
   // PO-/3-für-2-Quote kommen aus der heutigen Einspielung (state.latest.akp),
   // nicht aus den persistierten Stammdaten - deshalb bewusst unten bei der
   // Produktion (nicht im editierbar wirkenden Stammdaten-Grid oben) und
@@ -15312,14 +15335,32 @@ function toggleAkpEdit(on){
     $("acGebEdit").value=c.geburtsdatum||"";
     $("acAktEdit").value=c.aktionsteilnahme==null?"":(c.aktionsteilnahme?"ja":"nein");
     $("acTrainEdit").value=c.training_status||"";
-    $("acWeitereZuordnungChk").checked=!!c.weitere_zuordnung;
-    $("acWeitereZuordnungFields").classList.toggle("hidden",!c.weitere_zuordnung);
+    acGruppenEdit=akpGruppenOf(c).slice();
     $("acWeitereZuordnungNeu").value="";
     $("acWeitereZuordnungManageList").classList.add("hidden");
-    populateWeitereZuordnungSelect("acWeitereZuordnungSelect",c.weitere_zuordnung,akpWeitereZuordnungOptionsCache||[],akpWeitereZuordnungHiddenSet);
+    renderAcGruppenEdit();
     Promise.all([loadAkpWeitereZuordnungOptions(),loadZuordnungHidden("akp_weitere_zuordnung_hidden").then(s=>akpWeitereZuordnungHiddenSet=s)])
-      .then(()=>{ if(!$("acEditMode").classList.contains("hidden")) populateWeitereZuordnungSelect("acWeitereZuordnungSelect",$("acWeitereZuordnungSelect").value||c.weitere_zuordnung,akpWeitereZuordnungOptionsCache,akpWeitereZuordnungHiddenSet); });
+      .then(()=>{ if(!$("acEditMode").classList.contains("hidden")) renderAcGruppenEdit(); });
   }
+}
+// Bearbeiten der Gruppen (Mehrfachauswahl): ausgewählte als Felder mit ✕,
+// Auswahlliste mit den übrigen Gruppen, Eingabefeld für neue Gruppen.
+let acGruppenEdit=[];
+function populateAcGruppenSelect(){
+  const pool=(akpWeitereZuordnungOptionsCache||[]).filter(g=>!acGruppenEdit.includes(g)&&!akpWeitereZuordnungHiddenSet.has(g));
+  $("acWeitereZuordnungSelect").innerHTML=[`<option value="">+ Gruppe auswählen …</option>`,...pool.map(g=>`<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`)].join("");
+}
+function renderAcGruppenEdit(){
+  $("acGruppenEditChips").innerHTML=acGruppenEdit.length
+    ? acGruppenEdit.map(g=>`<span class="akp-gruppe-chip" style="cursor:default">${escapeHtml(g)}<button type="button" class="x" data-remove="${escapeHtml(g)}" title="Aus Gruppe entfernen">✕</button></span>`).join("")
+    : `<span style="font-size:12px;color:var(--muted)">Keine Gruppe zugeordnet.</span>`;
+  $("acGruppenEditChips").querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>{ acGruppenEdit=acGruppenEdit.filter(g=>g!==b.dataset.remove); renderAcGruppenEdit(); });
+  populateAcGruppenSelect();
+}
+function addAcGruppe(val){
+  const v=String(val||"").trim(); if(!v) return;
+  if(!acGruppenEdit.includes(v)) acGruppenEdit.push(v);
+  renderAcGruppenEdit();
 }
 async function saveAkpContact(){
   const nr=akpContactCurrent&&akpContactCurrent.nr; if(!nr) return;
@@ -15336,18 +15377,20 @@ async function saveAkpContact(){
   const training_status_by_year={...(akpContactCurrent.training_status_by_year||{})};
   if(training_status) training_status_by_year[String(new Date().getFullYear())]=training_status;
   const wzNeu=$("acWeitereZuordnungNeu").value.trim();
-  const wzSel=$("acWeitereZuordnungSelect").value;
-  const weitere_zuordnung=$("acWeitereZuordnungChk").checked?(wzNeu||wzSel||null):null;
+  if(wzNeu) addAcGruppe(wzNeu);
+  const gruppen=[...new Set(acGruppenEdit.map(g=>g.trim()).filter(Boolean))];
+  // altes Einzelfeld bleibt zur Kompatibilität mit der ersten Gruppe befüllt
+  const weitere_zuordnung=gruppen[0]||null;
   $("acSaveBtn").disabled=true;
   const {error}=await sb.from("akp_contacts").upsert({
-    nr,telefon,email,geburtsdatum,aktionsteilnahme,training_status,training_status_by_year,weitere_zuordnung,
+    nr,telefon,email,geburtsdatum,aktionsteilnahme,training_status,training_status_by_year,weitere_zuordnung,gruppen,
     updated_by:(supaUser&&supaUser.id)||null,updated_at:new Date().toISOString()
   },{onConflict:"nr"});
   $("acSaveBtn").disabled=false;
   if(error){ $("acSaveHint").textContent="Fehler: "+error.message; return; }
-  Object.assign(akpContactCurrent,{telefon,email,geburtsdatum,aktionsteilnahme,training_status,training_status_by_year,weitere_zuordnung});
-  if(akpContactsIndex&&akpContactsIndex[nr]) akpContactsIndex[nr].weitere_zuordnung=weitere_zuordnung;
-  if(wzNeu) akpWeitereZuordnungOptionsCache=null;
+  Object.assign(akpContactCurrent,{telefon,email,geburtsdatum,aktionsteilnahme,training_status,training_status_by_year,weitere_zuordnung,gruppen});
+  if(akpContactsIndex&&akpContactsIndex[nr]) Object.assign(akpContactsIndex[nr],{weitere_zuordnung,gruppen});
+  if(gruppen.some(g=>!(akpWeitereZuordnungOptionsCache||[]).includes(g))) akpWeitereZuordnungOptionsCache=null;
   renderAkpContactView();
   toggleAkpEdit(false);
   toast("Kontaktdaten gespeichert ✓");
@@ -16306,12 +16349,14 @@ function wireWeitereZuordnungSlot(chkId,fieldsId,selectId,neuId){
 }
 wireWeitereZuordnungSlot("fhWeitereZuordnungChk","fhWeitereZuordnungFields","fhWeitereZuordnungSelect","fhWeitereZuordnungNeu");
 wireWeitereZuordnungSlot("fhFilialbetriebeChk","fhFilialbetriebeFields","fhFilialbetriebeSelect","fhFilialbetriebeNeu");
-wireWeitereZuordnungSlot("acWeitereZuordnungChk","acWeitereZuordnungFields","acWeitereZuordnungSelect","acWeitereZuordnungNeu");
+$("acWeitereZuordnungSelect").onchange=()=>{ const v=$("acWeitereZuordnungSelect").value; if(v) addAcGruppe(v); };
+$("acGruppeAddBtn").onclick=()=>{ addAcGruppe($("acWeitereZuordnungNeu").value); $("acWeitereZuordnungNeu").value=""; };
+$("acWeitereZuordnungNeu").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); $("acGruppeAddBtn").click(); } });
 wireZuordnungManage("acWeitereZuordnungManageBtn","acWeitereZuordnungManageList","acWeitereZuordnungSelect",
   "weitere_zuordnung","akp_weitere_zuordnung_hidden",
   ()=>akpWeitereZuordnungOptionsCache||[], ()=>akpWeitereZuordnungHiddenSet, s=>{akpWeitereZuordnungHiddenSet=s;},
   loadAkpWeitereZuordnungOptions,
-  ()=>populateWeitereZuordnungSelect("acWeitereZuordnungSelect",$("acWeitereZuordnungSelect").value,akpWeitereZuordnungOptionsCache||[],akpWeitereZuordnungHiddenSet),
+  ()=>renderAcGruppenEdit(),
   "akp_contacts");
 wireZuordnungManage("fhWeitereZuordnungManageBtn","fhWeitereZuordnungManageList","fhWeitereZuordnungSelect",
   "weitere_zuordnung","weitere_zuordnung_hidden",
@@ -16329,7 +16374,6 @@ $("fhFilialbetriebeSiblings").addEventListener("click",e=>{
 });
 $("fhFilialGruppeBtn").onclick=openFilialGruppeModal;
 $("filialGruppeClose").onclick=()=>$("filialGruppeModal").classList.add("hidden");
-$("acGruppeBtn").onclick=openAkpGruppeModal;
 $("akpGruppeClose").onclick=()=>$("akpGruppeModal").classList.add("hidden");
 $("akpGruppePdfBtn").onclick=()=>openPdfTargetChoice(()=>exportAkpGruppePdf());
 $("mieteListClose").onclick=()=>$("mieteListModal").classList.add("hidden");

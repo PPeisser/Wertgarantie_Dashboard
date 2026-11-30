@@ -170,7 +170,7 @@ interface Unit {
 }
 const TYP_LABEL: Record<string, string> = {
   kooperation: "Kooperation", weitere_zuordnung: "Weitere Zuordnung", filialbetriebe: "Filialbetriebe",
-  fachhaendler: "Fachhändler", akp: "AKP (Aktivpartner)", akp_weitere_zuordnung: "Weitere Zuordnung (AKP)",
+  fachhaendler: "Fachhändler", akp: "AKP (Aktivpartner)", akp_weitere_zuordnung: "Gruppe (AKP)",
 };
 
 // Namens-/Ort-Auflösung wie fhResolveNameOrt() im Client (Bug-Report
@@ -193,10 +193,10 @@ async function loadUnitsForSubscription(
     const label = a ? ([a.vorname, a.nachname].filter(Boolean).join(" ") || a.firma || entityKey) : entityKey;
     return { units: [{ key: entityKey, monthlyWg }], label };
   }
-  // "Weitere Zuordnung (AKP)" (Nutzervorgabe 14.11.2026): alle nicht
-  // gesperrten AKP mit diesem Wert, Entity-Key selbst ist der Anzeige-Label.
+  // "Gruppe (AKP)" (Nutzervorgabe 14.11./30.11.2026): alle nicht gesperrten
+  // AKP, deren Gruppen-Liste diesen Wert enthält (Mehrfachnennung möglich).
   if (typ === "akp_weitere_zuordnung") {
-    const { data: rows } = await admin.from("akp_contacts").select("nr,prod_monthly,prod_monthly_other").eq("weitere_zuordnung", entityKey).is("gesperrt_am", null);
+    const { data: rows } = await admin.from("akp_contacts").select("nr,prod_monthly,prod_monthly_other").contains("gruppen", [entityKey]).is("gesperrt_am", null);
     const units: Unit[] = (rows || []).map((a) => {
       const monthlyWg: Record<string, number> = {};
       for (const [k, v] of Object.entries((a.prod_monthly as Record<string, number>) || {})) monthlyWg[k] = (monthlyWg[k] || 0) + (Number(v) || 0);
