@@ -5887,6 +5887,25 @@ function mergeSnapshot(snap){
     // festhalten - nur für AKP mit Produktion an diesem Tag (hält den
     // Speicherstand klein), Grundlage für das Tages-PDF der AKP-Zuordnung.
     if(a.vt>0&&a.q3fuer2!=null){ if(!state.dailyAKPq3) state.dailyAKPq3={}; if(!state.dailyAKPq3[k]) state.dailyAKPq3[k]={}; state.dailyAKPq3[k][snap.vortag]=a.q3fuer2; }
+    // Nutzervorgabe 30.11.2026: beitragsfreie Verträge je AKP und Tag. Die
+    // Einspielung liefert je AKP nur die 3-für-2-Quote LJ und die LJ-
+    // Produktion -> beitragsfrei LJ = Quote x LJ (wie beim FH: Quote =
+    // beitragsfrei / Produktion). Tageswert = Zuwachs ggü. dem letzten
+    // bekannten Stand dieses AKP (state.akpBfLast, auch bei erneutem Import
+    // desselben Tages korrekt); beim Jahreswechsel zählt der LJ-Wert neu.
+    if(a.q3fuer2!=null&&a.lj!=null){
+      const bfLJ=Math.round(a.q3fuer2*a.lj);
+      if(!state.akpBfLast) state.akpBfLast={};
+      let last=state.akpBfLast[k];
+      if(last&&last.d===snap.vortag) last=last.prevD?{d:last.prevD,bf:last.prevBf}:null;
+      if(a.vt>0&&last&&last.d<snap.vortag){
+        const delta=last.d.slice(0,4)===snap.vortag.slice(0,4)?Math.max(0,bfLJ-last.bf):bfLJ;
+        if(!state.dailyAKPbf) state.dailyAKPbf={};
+        if(!state.dailyAKPbf[k]) state.dailyAKPbf[k]={};
+        state.dailyAKPbf[k][snap.vortag]=delta;
+      }
+      if(!last||last.d<=snap.vortag) state.akpBfLast[k]={d:snap.vortag,bf:bfLJ,prevD:last?last.d:null,prevBf:last?last.bf:null};
+    }
   });
   // Offizielle Aktivierungsquote (Blatt "PO + AKQ") je Berichtstag ablegen -
   // ermöglicht perfGoal2Snapshot(), den Wert exakt für den abgeschlossenen
@@ -8481,6 +8500,8 @@ function migrateState(){
   if(!state.dailyGLTotals){ state.dailyGLTotals={}; changed=true; }
   if(!state.dailyAktivierungsquote){ state.dailyAktivierungsquote={}; changed=true; }
   if(!state.dailyAKPq3){ state.dailyAKPq3={}; changed=true; }
+  if(!state.dailyAKPbf){ state.dailyAKPbf={}; changed=true; }
+  if(!state.akpBfLast){ state.akpBfLast={}; changed=true; }
   if(!state.dailyFHTotals){ state.dailyFHTotals={}; changed=true; }
   if(L.glPlan==null){
     L.glPlan={}; L.glPlan[AT_KEY]=0;
@@ -10689,7 +10710,10 @@ function akpGruppeCompute(members){
     const snapAkp=(state.latest&&state.latest.akp||[]).find(x=>x.nr===a.nr);
     const q3=snapAkp&&snapAkp.q3fuer2!=null?snapAkp.q3fuer2:akpLatestYearQuota(a.q3fuer2_monthly,year);
     return {nr:a.nr,name:[a.vorname,a.nachname].filter(Boolean).join(" ")||a.nr,firma:a.firma||fh.name||"",ort:a.ort||fh.ort||"",
-      fhNr:a.fh_nr||"",telefon:a.telefon||"",email:a.email||"",merged,daily,total,q3:q3!=null?Number(q3):null,lj:snapAkp?snapAkp.lj:null};
+      fhNr:a.fh_nr||"",telefon:a.telefon||"",email:a.email||"",merged,daily,total,q3:q3!=null?Number(q3):null,lj:snapAkp?snapAkp.lj:null,
+      // beitragsfrei LJ = 3-für-2-Quote x Jahresproduktion (LJ laut Einspielung, sonst Jahressumme)
+      bf:q3!=null?Math.round(Number(q3)*((snapAkp&&snapAkp.lj!=null)?snapAkp.lj:total)):null,
+      dailyBf:(state.dailyAKPbf&&state.dailyAKPbf[a.nr])||{}};
   }).sort((x,y)=>y.total-x.total);
   const gesamt=per.reduce((s2,a)=>s2+a.total,0);
   const mergedAll={};
@@ -10706,12 +10730,13 @@ function akpGruppeDailyData(per,ym){
     const dIso=ym+"-"+String(d).padStart(2,"0");
     const imported=importDays.has(dIso);
     const sum=per.reduce((s2,a)=>s2+(Number(a.daily[dIso])||0),0);
-    days.push({iso:dIso,imported,sum,active:per.filter(a=>(Number(a.daily[dIso])||0)>0).length});
+    const bfVals=per.map(a=>a.dailyBf[dIso]).filter(v=>v!=null);
+    days.push({iso:dIso,imported,sum,active:per.filter(a=>(Number(a.daily[dIso])||0)>0).length,bf:bfVals.length?bfVals.reduce((x,y)=>x+Number(y),0):null});
   }
   const perAkp=per.map(a=>{
-    let sum=0,tage=0;
-    for(const dd of days){ const v=Number(a.daily[dd.iso])||0; sum+=v; if(v>0) tage++; }
-    return {name:a.name,firma:a.firma,sum,tage};
+    let sum=0,tage=0,bf=null;
+    for(const dd of days){ const v=Number(a.daily[dd.iso])||0; sum+=v; if(v>0) tage++; const b=a.dailyBf[dd.iso]; if(b!=null) bf=(bf||0)+Number(b); }
+    return {name:a.name,firma:a.firma,sum,tage,bf};
   }).filter(r=>r.sum>0).sort((x,y)=>y.sum-x.sum);
   return {days,perAkp,monthSum:days.reduce((s2,dd)=>s2+dd.sum,0),anyImport:days.some(dd=>dd.imported)};
 }
@@ -10725,16 +10750,16 @@ function akpGruppeDailyHtml(per,ym,forPdf){
     const label=wd[dt.getUTCDay()]+", "+dd.iso.slice(8,10)+"."+dd.iso.slice(5,7)+".";
     // Nutzervorgabe 28.11.2026: Klick auf einen Tag = Tages-PDF (druckoptimiert)
     const click=(!forPdf&&dd.imported)?` class="akg-day" data-day="${dd.iso}" title="Tages-PDF erstellen" style="cursor:pointer"`:"";
-    return `<tr${click}><td>${dd.imported&&!forPdf?`<span style="color:var(--wg-blue);font-weight:800">${label}</span> <span style="font-size:11px">📄</span>`:label}</td><td class="r">${dd.imported?`<b>${fmt(dd.sum)}</b>`:`<span style="color:var(--muted)">–</span>`}</td><td class="r">${dd.imported?fmt(dd.active):"–"}</td></tr>`;
+    return `<tr${click}><td>${dd.imported&&!forPdf?`<span style="color:var(--wg-blue);font-weight:800">${label}</span> <span style="font-size:11px">📄</span>`:label}</td><td class="r">${dd.imported?`<b>${fmt(dd.sum)}</b>`:`<span style="color:var(--muted)">–</span>`}</td><td class="r">${dd.imported&&dd.bf!=null?fmt(dd.bf):"–"}</td><td class="r">${dd.imported?fmt(dd.active):"–"}</td></tr>`;
   }).join("");
-  const akpRows=perAkp.map(r=>`<tr><td><b>${escapeHtml(r.name)}</b>${r.firma?`<br><span style="color:var(--muted);font-weight:600;font-size:11.5px">${escapeHtml(r.firma)}</span>`:""}</td><td class="r" data-label="Produktion">${fmt(r.sum)}</td><td class="r" data-label="Tage">${r.tage}</td></tr>`).join("");
+  const akpRows=perAkp.map(r=>`<tr><td><b>${escapeHtml(r.name)}</b>${r.firma?`<br><span style="color:var(--muted);font-weight:600;font-size:11.5px">${escapeHtml(r.firma)}</span>`:""}</td><td class="r" data-label="Produktion">${fmt(r.sum)}</td><td class="r" data-label="Beitragsfrei">${r.bf!=null?fmt(r.bf):"–"}</td><td class="r" data-label="Tage">${r.tage}</td></tr>`).join("");
   const blockCls=forPdf?' class="pdf-block"':'';
   return `<div${blockCls} style="margin-bottom:10px"><span class="ac-lbl">Summe ${MONATE[m-1]} ${y} (aus Tageswerten)</span><div class="ac-val" style="font-size:18px;font-weight:900;color:var(--wg-navy)">${fmt(monthSum)} Stk.</div></div>
     <div${blockCls} style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
-      <div style="flex:1;min-width:240px;overflow:auto"><table class="ac-yearly-table"><thead><tr><th>Tag</th><th class="r">Produktion</th><th class="r">AKP aktiv</th></tr></thead><tbody>${dayRows}</tbody></table></div>
-      <div style="flex:1;min-width:240px;overflow:auto">${akpRows?`<table class="ac-yearly-table akg-tbl"><thead><tr><th>AKP (${MONATE[m-1]})</th><th class="r">Produktion</th><th class="r">Tage</th></tr></thead><tbody>${akpRows}</tbody></table>`:`<div class="empty-note">Kein AKP mit Produktion in diesem Monat.</div>`}</div>
+      <div style="flex:1;min-width:240px;overflow:auto"><table class="ac-yearly-table"><thead><tr><th>Tag</th><th class="r">Produktion</th><th class="r">Beitrags&shy;frei</th><th class="r">AKP aktiv</th></tr></thead><tbody>${dayRows}</tbody></table></div>
+      <div style="flex:1;min-width:240px;overflow:auto">${akpRows?`<table class="ac-yearly-table akg-tbl"><thead><tr><th>AKP (${MONATE[m-1]})</th><th class="r">Produktion</th><th class="r">Beitragsfrei</th><th class="r">Tage</th></tr></thead><tbody>${akpRows}</tbody></table>`:`<div class="empty-note">Kein AKP mit Produktion in diesem Monat.</div>`}</div>
     </div>
-    <div${blockCls} style="font-size:11px;color:var(--muted);margin-top:6px">${forPdf?"":"📄 Tag antippen = Tages-PDF mit Produktion und 3-für-2-Quote je AKP. "}„–“ = an diesem Tag keine Einspielung (z.B. Sonn-/Feiertag). Die Monatssumme aus Tageswerten kann von der Monatsproduktion oben abweichen, wenn Einspielungen fehlen.</div>`;
+    <div${blockCls} style="font-size:11px;color:var(--muted);margin-top:6px">${forPdf?"":"📄 Tag antippen = Tages-PDF mit Produktion und 3-für-2-Quote je AKP. "}„–“ = an diesem Tag keine Einspielung (z.B. Sonn-/Feiertag) bzw. bei „Beitragsfrei“: noch kein Tageswert (Erfassung ab 30.11.2026). Die Monatssumme aus Tageswerten kann von der Monatsproduktion oben abweichen, wenn Einspielungen fehlen.</div>`;
 }
 function akpGruppeMonthOptions(per){
   const yms=new Set();
@@ -10759,11 +10784,15 @@ async function openAkpGruppeModal(){
 }
 function akpGruppeBodyHtml(data,forPdf){
   const {per,gesamt,mergedAll,year}=data;
+  const bfKnown=per.filter(a=>a.bf!=null);
+  const bfSum=bfKnown.length?bfKnown.reduce((s2,a)=>s2+a.bf,0):null;
+  // Quote nur über AKP mit bekannter Quote (sonst zu niedrig)
+  const bfBase=bfKnown.reduce((s2,a)=>s2+((a.lj!=null)?a.lj:a.total),0);
   const B=forPdf?' class="pdf-block"':'';
   const h4=t=>`<div${B} style="font-size:13px;font-weight:800;color:#062A3F;margin:0 0 8px">${t}</div>`;
   const breakdown=per.map(a=>{
     const pct=gesamt>0?(a.total/gesamt*100):0;
-    return `<tr><td><b>${escapeHtml(a.name)}</b>${a.firma?`<br><span style="color:var(--muted);font-weight:600;font-size:11.5px">${escapeHtml(a.firma)}</span>`:""}</td><td class="r" data-label="Produktion">${fmt(a.total)}</td><td class="r" data-label="Anteil">${pct.toFixed(1).replace(".",",")} %</td><td class="r" data-label="3 für 2 (LJ)">${a.q3!=null?(a.q3*100).toFixed(1).replace(".",",")+" %":"–"}</td></tr>`;
+    return `<tr><td><b>${escapeHtml(a.name)}</b>${a.firma?`<br><span style="color:var(--muted);font-weight:600;font-size:11.5px">${escapeHtml(a.firma)}</span>`:""}</td><td class="r" data-label="Produktion">${fmt(a.total)}</td><td class="r" data-label="Anteil">${pct.toFixed(1).replace(".",",")} %</td><td class="r" data-label="Beitragsfrei">${a.bf!=null?fmt(a.bf):"–"}</td><td class="r" data-label="3 für 2 (LJ)">${a.q3!=null?(a.q3*100).toFixed(1).replace(".",",")+" %":"–"}</td></tr>`;
   }).join("");
   const yearly=fhYearlyTrendTableHtml(mergedAll);
   const perBlocks=per.map(a=>{
@@ -10780,9 +10809,13 @@ function akpGruppeBodyHtml(data,forPdf){
   const [ySel,mSel]=akpGruppeYm.split("-").map(Number);
   return `
     <div${B} style="font-size:13px;color:var(--muted);margin-bottom:14px">${per.length} AKP: ${per.map(a=>escapeHtml(a.name)).join(" · ")}</div>
-    <div${B} style="margin-bottom:18px"><span class="ac-lbl">Gesamtproduktion ${year}</span><div class="ac-val" style="font-size:22px;font-weight:900;color:var(--wg-navy)">${fmt(gesamt)} Stk.</div></div>
+    <div${B} style="margin-bottom:18px;display:flex;gap:28px;flex-wrap:wrap">
+      <div><span class="ac-lbl">Gesamtproduktion ${year}</span><div class="ac-val" style="font-size:22px;font-weight:900;color:var(--wg-navy)">${fmt(gesamt)} Stk.</div></div>
+      ${bfSum!=null?`<div><span class="ac-lbl">davon beitragsfrei (3 für 2)</span><div class="ac-val" style="font-size:22px;font-weight:900;color:var(--wg-navy)">${fmt(bfSum)} Stk.</div></div>
+      <div><span class="ac-lbl">3-für-2-Quote</span><div class="ac-val" style="font-size:22px;font-weight:900;color:var(--wg-navy)">${bfBase>0?(bfSum/bfBase*100).toFixed(1).replace(".",",")+" %":"–"}</div></div>`:""}
+    </div>
     ${h4("Aufteilung nach AKP ("+year+")")}
-    <div${B} style="overflow:auto;margin-bottom:18px"><table class="ac-yearly-table akg-tbl"><thead><tr><th>AKP</th><th class="r">Produktion</th><th class="r">Anteil</th><th class="r">3 für 2 (LJ)</th></tr></thead><tbody>${breakdown}</tbody></table></div>
+    <div${B} style="overflow:auto;margin-bottom:18px"><table class="ac-yearly-table akg-tbl"><thead><tr><th>AKP</th><th class="r">Produktion</th><th class="r">Anteil</th><th class="r">Beitragsfrei</th><th class="r">3 für 2 (LJ)</th></tr></thead><tbody>${breakdown}</tbody></table></div>
     ${h4("Produktion nach Monaten (gesamte Zuordnung)")}
     <div${B} style="margin-bottom:18px">${fhMonthlyTableHtml(mergedAll)}</div>
     ${yearly?h4("Jahresvergleich (gesamte Zuordnung)")+`<div${B} style="margin-bottom:18px">${yearly}</div>`:""}
@@ -10831,10 +10864,15 @@ async function exportAkpGruppeDayPdf(dayIso){
       const hist=state.dailyAKPq3&&state.dailyAKPq3[a.nr]&&state.dailyAKPq3[a.nr][dayIso];
       let q3=hist!=null?Number(hist):a.q3, fb=false;
       if(hist==null&&q3!=null){ fb=true; anyFallback=true; }
-      return {...a,tag,mtd,q3d:q3,fb};
+      const bfTag=a.dailyBf[dayIso]!=null?Number(a.dailyBf[dayIso]):null;
+      return {...a,tag,mtd,q3d:q3,fb,bfTag};
     }).sort((x,y)=>(y.tag-x.tag)||(y.mtd-x.mtd));
     const sumTag=rows.reduce((s2,r)=>s2+r.tag,0), sumMtd=rows.reduce((s2,r)=>s2+r.mtd,0);
     const aktiv=rows.filter(r=>r.tag>0).length;
+    const bfTagVals=rows.filter(r=>r.bfTag!=null);
+    const sumBfTag=bfTagVals.length?bfTagVals.reduce((s2,r)=>s2+r.bfTag,0):null;
+    const bfLjVals=rows.filter(r=>r.bf!=null);
+    const sumBfLj=bfLjVals.length?bfLjVals.reduce((s2,r)=>s2+r.bf,0):null;
     // gewichtete 3-für-2-Quote der AKP mit Produktion am Tag (Gewicht = Tagesproduktion)
     const wq=rows.filter(r=>r.tag>0&&r.q3d!=null);
     const wSum=wq.reduce((s2,r)=>s2+r.tag,0);
@@ -10846,7 +10884,9 @@ async function exportAkpGruppeDayPdf(dayIso){
     const body=rows.map(r=>`<tr>
       <td style="${td};text-align:left;white-space:normal"><b>${escapeHtml(r.name)}</b><br><span style="font-size:10px;color:#333">${escapeHtml(r.firma||"")}${r.fhNr?" · FH "+escapeHtml(r.fhNr):""}</span></td>
       <td style="${td};text-align:right;font-weight:800">${r.tag?fmt(r.tag):"–"}</td>
+      <td style="${td};text-align:right">${r.bfTag!=null?fmt(r.bfTag):"–"}</td>
       <td style="${td};text-align:right">${fmt(r.mtd)}</td>
+      <td style="${td};text-align:right">${r.bf!=null?fmt(r.bf):"–"}</td>
       <td style="${td};text-align:right">${pctTxt(r.q3d)}${r.fb?"*":""}</td>
     </tr>`).join("");
     const kpi=(l,v)=>`<div style="flex:1;border:1px solid #000;padding:8px 10px"><div style="font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.3px;color:#000">${l}</div><div style="font-size:18px;font-weight:900;color:#000;margin-top:2px">${v}</div></div>`;
@@ -10862,16 +10902,17 @@ async function exportAkpGruppeDayPdf(dayIso){
       </div>
       <div class="pdf-block" style="display:flex;gap:8px;margin-bottom:16px">
         ${kpi("Produktion am Tag",fmt(sumTag)+" Stk.")}
+        ${kpi("davon beitragsfrei",sumBfTag!=null?fmt(sumBfTag)+" Stk.":"–")}
         ${kpi("AKP mit Produktion",aktiv+" von "+rows.length)}
         ${kpi(MONATE[+ym.slice(5,7)-1]+" bis "+fmtDate(dayIso).slice(0,6),fmt(sumMtd)+" Stk.")}
         ${kpi("3 für 2 (LJ, gewichtet)",pctTxt(q3Gruppe))}
       </div>
       <div class="pdf-block"><table style="width:100%;border-collapse:collapse">
-        <thead><tr><th style="${th};text-align:left">AKP / Fachhändler</th><th style="${th}">Produktion am Tag</th><th style="${th}">Monat bis Tag</th><th style="${th}">3 für 2 (LJ)</th></tr></thead>
+        <thead><tr><th style="${th};text-align:left">AKP / Fachhändler</th><th style="${th}">Produktion am Tag</th><th style="${th}">davon beitragsfrei</th><th style="${th}">Monat bis Tag</th><th style="${th}">Beitragsfrei (LJ)</th><th style="${th}">3 für 2 (LJ)</th></tr></thead>
         <tbody>${body}</tbody>
-        <tfoot><tr><td style="${td};border-top:1.5px solid #000;border-bottom:none;font-weight:800">Summe (${rows.length} AKP)</td><td style="${td};border-top:1.5px solid #000;border-bottom:none;text-align:right;font-weight:900">${fmt(sumTag)}</td><td style="${td};border-top:1.5px solid #000;border-bottom:none;text-align:right;font-weight:800">${fmt(sumMtd)}</td><td style="${td};border-top:1.5px solid #000;border-bottom:none;text-align:right;font-weight:800">${pctTxt(q3Gruppe)}</td></tr></tfoot>
+        <tfoot><tr><td style="${td};border-top:1.5px solid #000;border-bottom:none;font-weight:800">Summe (${rows.length} AKP)</td><td style="${td};border-top:1.5px solid #000;border-bottom:none;text-align:right;font-weight:900">${fmt(sumTag)}</td><td style="${td};border-top:1.5px solid #000;border-bottom:none;text-align:right;font-weight:800">${sumBfTag!=null?fmt(sumBfTag):"–"}</td><td style="${td};border-top:1.5px solid #000;border-bottom:none;text-align:right;font-weight:800">${fmt(sumMtd)}</td><td style="${td};border-top:1.5px solid #000;border-bottom:none;text-align:right;font-weight:800">${sumBfLj!=null?fmt(sumBfLj):"–"}</td><td style="${td};border-top:1.5px solid #000;border-bottom:none;text-align:right;font-weight:800">${pctTxt(q3Gruppe)}</td></tr></tfoot>
       </table></div>
-      <div class="pdf-block" style="font-size:9.5px;color:#000;margin-top:12px;line-height:1.4">3 für 2 (LJ) = Anteil 3-für-2-Verträge an der Produktion des laufenden Jahres laut Tageseinspielung; Summenzeile gewichtet nach Tagesproduktion.${anyFallback?" * Für diesen Tag liegt kein gespeicherter Quotenwert vor (Erfassung ab 28.11.2026) - aktueller Wert verwendet.":""}</div>`;
+      <div class="pdf-block" style="font-size:9.5px;color:#000;margin-top:12px;line-height:1.4">3 für 2 (LJ) = Anteil 3-für-2-Verträge an der Produktion des laufenden Jahres laut Tageseinspielung; Summenzeile gewichtet nach Tagesproduktion. Beitragsfrei (LJ) = 3-für-2-Quote x Jahresproduktion. „davon beitragsfrei“ am Tag = Zuwachs ggü. der letzten Einspielung des AKP (erfasst ab 30.11.2026, davor „–“).${anyFallback?" * Für diesen Tag liegt kein gespeicherter Quotenwert vor (Erfassung ab 28.11.2026) - aktueller Wert verwendet.":""}</div>`;
     document.body.appendChild(box);
     await new Promise(r=>setTimeout(r,30));
     const pdf=await pdfBoxRenderToPdf(box);
