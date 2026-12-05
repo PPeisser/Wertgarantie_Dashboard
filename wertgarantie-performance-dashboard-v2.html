@@ -1493,6 +1493,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
         <button data-p="monat" class="on">Monat</button>
         <button data-p="quartal">Quartal</button>
         <button data-p="jahr">Jahr</button>
+        <button data-p="tage90" title="Letzte 90 Tage bis zum Vortag">90 Tage</button>
       </span>
     </div>
     <h4 style="margin:0 0 8px;color:var(--wg-navy);font-size:13px">Ansprechpartner (AKP)</h4>
@@ -8535,6 +8536,47 @@ function akpContactSums(rec,jahr,monat){
 // Summe der letzten 3 Monate (laufendes Quartal) bzw. der 3 Monate davor
 // (Vorquartal) aus der Monatsproduktion eines AKP-Kontakts – Basis für die
 // "Quartal"-Ansicht im AKP-Ranking (akpRanked).
+// "90 Tage" (Nutzervorgabe 05.12.2026): Produktion in einem beliebigen
+// Datumsbereich - volle Monate aus den Monatswerten (Kontaktdatenbank +
+// Tageshistorie), der laufende Monat aus dem aktuellen Monatsstand (curVal),
+// angeschnittene Monate aus den Tageswerten (wenn für den Monat vorhanden),
+// sonst anteilig aus dem Monatswert.
+function rangeProdSum(pm,daily,fromISO,toISO,curMk,curVal){
+  let sum=0;
+  let y=+fromISO.slice(0,4), m=+fromISO.slice(5,7);
+  while(true){
+    const mk=y+"-"+String(m).padStart(2,"0");
+    if(mk>toISO.slice(0,7)) break;
+    const mStart=mk+"-01", dim=new Date(Date.UTC(y,m,0)).getUTCDate(), mEnd=mk+"-"+String(dim).padStart(2,"0");
+    const a=fromISO>mStart?fromISO:mStart, b=toISO<mEnd?toISO:mEnd;
+    if(mk===curMk&&curVal!=null&&a===mStart) sum+=Number(curVal)||0;
+    else if(a===mStart&&b===mEnd) sum+=Number(pm[mk])||0;
+    else{
+      const dKeys=Object.keys(daily||{}).filter(d=>d.slice(0,7)===mk);
+      if(dKeys.length) sum+=dKeys.filter(d=>d>=a&&d<=b).reduce((t,d)=>t+(Number(daily[d])||0),0);
+      else{ const days=Math.round((parseISO(b)-parseISO(a))/86400000)+1; sum+=(Number(pm[mk])||0)*days/dim; }
+    }
+    m++; if(m>12){ m=1; y++; }
+  }
+  return sum;
+}
+// 90-Tage-Werte eines AKP: cur = letzte 90 Tage bis Vortag, prev = die 90 Tage
+// davor, vj = dieselben 90 Tage im Vorjahr.
+function akp90(row,s){
+  const rec=akpContactsIndex&&akpContactsIndex[row.nr];
+  const pm={...((rec&&rec.prod_monthly)||{})};
+  for(const [k,v] of Object.entries((rec&&rec.prod_monthly_other)||{})) pm[k]=(pm[k]||0)+v;
+  const daily=(state.dailyAKP||{})[akpKey(row)]||{};
+  for(const [mk,v] of Object.entries(mergedMonthlyFromDaily(daily,{}))) if(pm[mk]==null) pm[mk]=v;
+  const curMk=s.jahr+"-"+String(s.monat).padStart(2,"0");
+  const end=s.vortag, start=iso(addDays(parseISO(end),-89));
+  const pEnd=iso(addDays(parseISO(start),-1)), pStart=iso(addDays(parseISO(pEnd),-89));
+  return {
+    cur:rangeProdSum(pm,daily,start,end,curMk,row.monat),
+    prev:rangeProdSum(pm,daily,pStart,pEnd,null,null),
+    vj:rangeProdSum(pm,{},addYearsIso(start,-1),addYearsIso(end,-1),null,null),
+  };
+}
 function akpQuarterSum(rec,jahr,monat){
   if(!rec) return null;
   const pm={...(rec.prod_monthly||{})};
@@ -9740,13 +9782,13 @@ function renderAkpSearch(){
 }
 /* Zeitraum-Label für Anzeige/Spaltenköpfe – zentral, damit Tag/Woche/Monat/
    Quartal/Jahr überall (Panel, PopUp, Suche, Fachhändler-PopUp) gleich heißen. */
-function akpUnitLabel(p){ return {tag:"Tag",woche:"Woche",monat:"Monat",quartal:"Quartal",jahr:"Jahr"}[p]||p; }
+function akpUnitLabel(p){ return {tag:"Tag",woche:"Woche",monat:"Monat",quartal:"Quartal",jahr:"Jahr",tage90:"90 Tage"}[p]||p; }
 /* Ranking für Panel & PopUp:
    Top  = beste nach Periodenwert (Vortagesvergleich/VJ als Pill)
    Flop = größter Verlust ggü. Vorjahr; gibt es keine Verluste, die schwächsten der Periode */
 function akpRanked(rows,p){
   if(p==="woche"&&historyDays().length<2) return null;
-  if(p==="quartal"&&!akpContactsIndex) return null; // Quartalswerte kommen aus der Kontaktdatenbank (Monatsproduktion)
+  if((p==="quartal"||p==="tage90")&&!akpContactsIndex) return null; // Quartals-/90-Tage-Werte kommen aus der Kontaktdatenbank (Monatsproduktion)
   const s=state.latest;
   const monateBisher=(s.monat-1)+((s.tageIst&&s.tageSoll)?s.tageIst/s.tageSoll:1);
   const quarterOf=r=>akpQuarterSum(akpContactsIndex&&akpContactsIndex[r.nr],s.jahr,s.monat);
@@ -9757,6 +9799,7 @@ function akpRanked(rows,p){
     : p==="woche" ? r=>sumWeek((state.dailyAKP||{})[akpKey(r)]||{},s.vortag).sum
     : p==="monat" ? r=>r.monat
     : p==="quartal" ? r=>(quarterOf(r)||{}).cur||0
+    : p==="tage90" ? r=>Math.round(akp90(r,s).cur)
     : r=>r.lj;
   // Für die FLOP-Auswahl (im Unterschied zur Pille) muss der Rückgang zum selben
   // Zeitraum passen wie val – sonst wirkt "Flop" bei Tag/Woche/Monat/Quartal
@@ -9767,6 +9810,7 @@ function akpRanked(rows,p){
     ? r=>{ const vw=sumWeek((state.dailyAKP||{})[akpKey(r)]||{}, iso(addDays(parseISO(s.vortag),-7))); return vw.days>0?vw.sum:null; }
     : p==="monat" ? r=>monateBisher>0?r.lj/monateBisher:null
     : p==="quartal" ? r=>{ const q=quarterOf(r); return q?q.prev:null; }
+    : p==="tage90" ? r=>Math.round(akp90(r,s).prev)
     : r=>r.vj;
   const list=rows.map(r=>{
     const val=valFor(r), prevVal=prevFor(r);
@@ -9781,7 +9825,7 @@ function akpRanked(rows,p){
   const decliners=list.filter(r=>r.periodDiff!=null&&r.periodDiff<0&&r.periodPct!=null)
     .sort((a,b)=>a.periodPct-b.periodPct);
   const flop=decliners.length?decliners:[...list].sort((a,b)=>a.val-b.val||(a.vjDiff??0)-(b.vjDiff??0));
-  const flopLblFor={tag:"größter Rückgang ggü. Vortag",woche:"größter Rückgang ggü. Vorwoche",monat:"größter Rückgang ggü. Ø-Monat",quartal:"größter Rückgang ggü. Vorquartal",jahr:"größter Verlust ggü. Vorjahr"};
+  const flopLblFor={tag:"größter Rückgang ggü. Vortag",woche:"größter Rückgang ggü. Vorwoche",monat:"größter Rückgang ggü. Ø-Monat",quartal:"größter Rückgang ggü. Vorquartal",tage90:"größter Rückgang ggü. den 90 Tagen davor",jahr:"größter Verlust ggü. Vorjahr"};
   return {top,flop,flopLbl:decliners.length?flopLblFor[p]:"schwächste Produktion (kein Rückgang im Zeitraum)"};
 }
 /* PopUp: Top/Flop 5·10·20·30 AKP */
@@ -9795,7 +9839,7 @@ let fhAkpFilter=null;
 // Top/Flop-PopUp): dort stehen zusätzlich Tag & Quartal zur Wahl, unabhängig
 // vom Zeitraum des allgemeinen AKP-Panels (akpPeriod, nur Woche/Monat/Jahr).
 let fhAkpPeriod="monat";
-const FH_AKP_PERIODS=["tag","woche","monat","quartal","jahr"];
+const FH_AKP_PERIODS=["tag","woche","monat","quartal","jahr","tage90"];
 function openAkpModal(){
   const fhScope=fhAkpFilter?state.latest.fh[fhAkpFilter]:null;
   const period=fhAkpFilter?fhAkpPeriod:akpPeriod;
@@ -10069,8 +10113,8 @@ async function openFhModal(fhNr){
   const rows=akpFullList(state.latest).filter(a=>a.fhNr===fhNr);
   const ranked=akpRanked(rows,fhAkpPeriod);
   if(!ranked){
-    $("fhBody").innerHTML=fhAkpPeriod==="quartal"
-      ? `<div class="empty-note">Die Quartalsansicht braucht die AKP-Kontaktdatenbank – sie konnte noch nicht geladen werden. Bitte kurz auf "Aktualisieren" klicken.</div>`
+    $("fhBody").innerHTML=(fhAkpPeriod==="quartal"||fhAkpPeriod==="tage90")
+      ? `<div class="empty-note">Die ${fhAkpPeriod==="tage90"?"90-Tage-":"Quartals"}ansicht braucht die AKP-Kontaktdatenbank – sie konnte noch nicht geladen werden. Bitte kurz auf "Aktualisieren" klicken.</div>`
       : `<div class="empty-note">Wochenansicht erst ab der 2. täglichen Einspielung verfügbar.</div>`;
   } else {
     const unit=akpUnitLabel(fhAkpPeriod);
@@ -14775,6 +14819,10 @@ function akpPeerMetricsFor(row,period,s){
     prod=(q&&q.cur)||0;
     const prev=akpKeysBack(s.jahr-1,s.monat,3).reduce((t,k)=>t+(pm[k]||0),0);
     yoy=prev>0?pctOf(prod,prev):(prod>0?null:0);
+  }else if(period==="tage90"){
+    const t=akp90(row,s);
+    prod=Math.round(t.cur);
+    yoy=t.vj>0?pctOf(t.cur,t.vj):(t.cur>0?null:0);
   }else{ // jahr
     prod=row.lj!=null?row.lj:0;
     const prev=row.vj!=null?row.vj:0;
@@ -14828,7 +14876,7 @@ function akpPeerCompareHtml(data,opts){
       return `<button type="button" data-mode="${m}" class="${akpPeerMode===m?"on":""}"${has?"":" disabled"} title="${has?"":"Beim Händler ist keine "+escapeHtml(AKP_PEER_MODE_LABELS[m])+" hinterlegt"}">${escapeHtml(AKP_PEER_MODE_LABELS[m])}</button>`;
     }).join("")+`</span>`;
   const periodTabs=opts.controls===false?"":`<span class="tabs mini no-print" id="acPeerPeriodTabs">`+
-    [["monat","Monat"],["quartal","Quartal"],["jahr","Jahr"]].map(([p,lbl])=>
+    [["monat","Monat"],["quartal","Quartal"],["jahr","Jahr"],["tage90","90 Tage"]].map(([p,lbl])=>
       `<button type="button" data-p="${p}" class="${akpPeerPeriod===p?"on":""}">${lbl}</button>`).join("")+`</span>`;
   const aiBtn=opts.aiButton?`<button type="button" class="btn btn-ghost no-print" id="acPeerAiBtn" style="padding:5px 10px;font-size:12px"${peerCount===0?' disabled title="Keine Vergleichsdaten vorhanden"':""}>🤖 KI-Zusammenfassung als PDF</button>`:"";
   const heading=`<h4 style="margin:20px 0 4px;color:var(--wg-navy);font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">Vergleich mit anderen AKP ${aiBtn}</h4>`;
