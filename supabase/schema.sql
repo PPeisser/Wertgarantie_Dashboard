@@ -1146,3 +1146,10 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 -- weitere_zuordnung -> gruppen wird nachgezogen), RPC
 -- akp_gruppe_rename(p_old,p_new) (security definer, ersetzt in allen AKP +
 -- auswertung_subscriptions vom Typ akp_weitere_zuordnung).
+
+-- 05.12.2026: Einspielungen zurücknehmen (live eingespielt, Migrationen
+-- import_backups_and_revert + pending_imports_status_reverted):
+-- import_backups (wg-state + betroffene Kontaktwerte VOR jeder Tages-
+-- Einspielung, die letzten 10 bleiben), import_log.backup_id/
+-- pending_import_id/reverted_at/reverted_by, RPCs import_backup_contacts /
+-- import_restore_contacts (nur Admin), pending_imports.status 'reverted'.

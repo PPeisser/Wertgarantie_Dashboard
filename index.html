@@ -3982,11 +3982,15 @@ async function renderImportLog(){
     // würde die Zeile unnötig breit machen.
     const who=r.imported_by?` · ${escapeHtml(r.imported_by.replace(/\s*<[^>]*>\s*$/,""))}`:"";
     const src=r.source==="mail"?" 📧":"";
-    return `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:13px">
-      <div style="min-width:0"><b>${escapeHtml(label)}</b>${src}<div style="color:var(--muted);font-size:11.5px;word-break:break-all">${escapeHtml(r.filename||"")}</div></div>
-      <div style="text-align:right;color:var(--muted)">${escapeHtml(when)}${who}</div>
+    // Nutzervorgabe 05.12.2026: Tages-Einspielungen für Admins zurücknehmbar
+    const reverted=r.reverted_at?`<div style="color:var(--neg);font-size:11.5px;font-weight:800">↩ zurückgenommen am ${escapeHtml(fmtDateTime(r.reverted_at))}${r.reverted_by?" von "+escapeHtml(r.reverted_by):""}</div>`:"";
+    const canRevert=myRole==="admin"&&r.type==="auswertung"&&!r.reverted_at;
+    return `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:13px;${r.reverted_at?"opacity:.6":""}">
+      <div style="min-width:0"><b style="${r.reverted_at?"text-decoration:line-through":""}">${escapeHtml(label)}${r.vortag&&r.type==="auswertung"?" · Stand "+escapeHtml(fmtDate(r.vortag)):""}</b>${src}<div style="color:var(--muted);font-size:11.5px;word-break:break-all">${escapeHtml(r.filename||"")}</div>${reverted}</div>
+      <div style="text-align:right;color:var(--muted)">${escapeHtml(when)}${who}${canRevert?`<div style="margin-top:4px"><button type="button" class="btn btn-ghost import-revert-btn" data-log-id="${escapeHtml(r.id)}" style="padding:3px 9px;font-size:11.5px;color:var(--neg)">↩ Zurücknehmen</button>${r.backup_id?"":` <span title="Für diese Einspielung gibt es keine Sicherung - sie wird aus der Datei des Vortags rekonstruiert" style="font-size:11px">⚠︎</span>`}</div>`:""}</div>
     </div>`;
   }).join("");
+  box.querySelectorAll(".import-revert-btn").forEach(b=>b.onclick=()=>revertImport(b.dataset.logId));
 }
 function showSettingsModal(){
   $("setName").textContent=myName||"–";
@@ -6024,8 +6028,164 @@ async function logImportEvent(type,filename,opts){
     await sb.from("import_log").insert({
       type, filename:filename||null, vortag:opts.vortag||null,
       source:opts.source||"upload", imported_by:opts.importedBy||myName||supaUser.email||null,
+      backup_id:opts.backupId||null, pending_import_id:opts.pendingImportId||null,
     });
   }catch(e){ console.error("logImportEvent failed:",e); }
+}
+// ---------- Sicherung + Rücknahme von Einspielungen (Nutzervorgabe 05.12.2026) ----------
+// Vor JEDER Tages-Einspielung (Mail + manuell) wird der komplette Dashboard-
+// Stand (wg-state) und die vom Import überschriebenen Kontaktwerte (Monats-
+// produktion/PO-/3-für-2-Quote des Monats, Letzter Besuch) in
+// import_backups gesichert (die letzten 10 bleiben erhalten). Im Logbuch
+// (Einstellungen) können Admins eine Einspielung zurücknehmen - alle
+// späteren Tages-Einspielungen werden dabei mit zurückgenommen, da jeder
+// Stand auf dem vorherigen aufbaut. Best-effort: scheitert die Sicherung,
+// läuft der Import trotzdem (sonst würde ein Netzwerkfehler die tägliche
+// Einspielung blockieren).
+let lastImportBackupId=null;
+async function createImportBackup(snap,filename,pendingId){
+  if(!(sb&&supaUser&&snap)) return null;
+  try{
+    const mk=snap.jahr+"-"+String(snap.monat).padStart(2,"0");
+    const fhNrs=Object.keys(snap.fh||{});
+    const akpNrs=(snap.akp||[]).map(a=>a.nr).filter(Boolean);
+    const {data:contacts}=await sb.rpc("import_backup_contacts",{p_fh:fhNrs,p_akp:akpNrs,p_mk:mk});
+    const {data,error}=await sb.from("import_backups").insert({
+      pending_import_id:pendingId||null, filename:filename||null, vortag:snap.vortag||null,
+      state:JSON.stringify(state), contacts:contacts||null, created_by:supaUser.id,
+    }).select("id").single();
+    if(error){ console.error("createImportBackup:",error); return null; }
+    return data&&data.id;
+  }catch(e){ console.error("createImportBackup failed:",e); return null; }
+}
+// Sicherung -> Kontaktwerte zurückschreiben (mv/po/f2 = null heißt: Monats-
+// wert gab es vorher nicht -> entfernen).
+async function restoreContactsFromBackup(contacts,fhNrsTouched,akpNrsTouched){
+  if(!contacts||!contacts.mk) return;
+  const mk=contacts.mk;
+  const fhRows=(fhNrsTouched||Object.keys(contacts.fh||{})).map(nr=>{
+    const b=(contacts.fh||{})[nr]||{};
+    return {nr,mk,mv:b.mv??null,lb:b.lb??null,set_lb:true};
+  });
+  const akpRows=(akpNrsTouched||Object.keys(contacts.akp||{})).map(nr=>{
+    const b=(contacts.akp||{})[nr]||{};
+    return {nr,mk,mv:b.mv??null,po:b.po??null,f2:b.f2??null};
+  });
+  for(let i=0;i<Math.max(fhRows.length,akpRows.length);i+=500){
+    const {error}=await sb.rpc("import_restore_contacts",{p_fh:fhRows.slice(i,i+500),p_akp:akpRows.slice(i,i+500)});
+    if(error) throw error;
+  }
+}
+// Alle Tageswerte eines Berichtstags aus dem Stand entfernen.
+function removeVortagFromState(vortag){
+  for(const key of ["dailyGL","dailyGLTotals","dailyFH","dailyFHTotals","dailyAKP","dailyAktivierungsquote","dailyAKPq3","dailyAKPbf"]){
+    const m=state[key]; if(!m) continue;
+    for(const k of Object.keys(m)) if(m[k]&&Object.prototype.hasOwnProperty.call(m[k],vortag)) delete m[k][vortag];
+  }
+  for(const [k,v] of Object.entries(state.akpBfLast||{})){
+    if(v&&v.d===vortag) state.akpBfLast[k]=v.prevD?{d:v.prevD,bf:v.prevBf,prevD:null,prevBf:null}:undefined;
+    if(!state.akpBfLast[k]) delete state.akpBfLast[k];
+  }
+}
+async function downloadAndParseImport(storagePath){
+  const {data:blob,error}=await sb.storage.from("mail-imports").download(storagePath);
+  if(error||!blob) throw new Error("Datei konnte nicht geladen werden: "+(error?error.message:storagePath));
+  const wb=XLSX.read(await blob.arrayBuffer(),{type:"array",cellDates:true});
+  const snap=parseAuswertung(wb);
+  if(!snap) throw new Error("Datei ist keine Tagesauswertung.");
+  return snap;
+}
+let importRevertBusy=false;
+async function revertImport(logId){
+  if(importRevertBusy||myRole!=="admin") return;
+  importRevertBusy=true;
+  try{
+    const {data:all,error}=await sb.from("import_log").select("*").eq("type","auswertung").is("reverted_at",null).order("created_at",{ascending:true});
+    if(error) throw error;
+    const idx=(all||[]).findIndex(r=>r.id===logId);
+    if(idx<0){ toast("Diese Einspielung ist bereits zurückgenommen."); return; }
+    const target=all[idx], later=all.slice(idx+1);
+    const chain=[target,...later];
+    const msg=`Einspielung „Stand ${target.vortag?fmtDate(target.vortag):"?"}“ vom ${fmtDateTime(target.created_at)} zurücknehmen?`+
+      (later.length?`\n\nAchtung: ${later.length} spätere Tages-Einspielung(en) werden dabei ebenfalls zurückgenommen (jeder Stand baut auf dem vorherigen auf).`:"")+
+      `\n\nDas Dashboard wird auf den Stand VOR dieser Einspielung gesetzt (Tageswerte, Fachhändler-/AKP-Monatswerte). Die Datei wird nicht automatisch erneut eingespielt.`;
+    if(!confirm(msg)) return;
+    toast("Einspielung wird zurückgenommen …");
+    const ids=chain.map(r=>r.backup_id).filter(Boolean);
+    let backups={};
+    if(ids.length){
+      const {data:bk}=await sb.from("import_backups").select("id,state,contacts,vortag").in("id",ids);
+      (bk||[]).forEach(b=>backups[b.id]=b);
+    }
+    const allHaveBackup=chain.every(r=>r.backup_id&&backups[r.backup_id]&&backups[r.backup_id].state);
+    if(allHaveBackup){
+      // A) exakt aus den Sicherungen: neueste zuerst
+      for(const r of [...chain].reverse()) await restoreContactsFromBackup(backups[r.backup_id].contacts);
+      await withStateLock(async()=>{ state=JSON.parse(backups[target.backup_id].state); migrateState(); await saveData(); });
+    }else{
+      // B) ohne Sicherung (Einspielungen vor 05.12.2026): nur die NEUESTE
+      // Tages-Einspielung kann rekonstruiert werden - aus der Datei davor.
+      if(later.length){ toast("Für diese Einspielung gibt es keine Sicherung – bitte zuerst die neueren Einspielungen einzeln zurücknehmen."); return; }
+      const {data:files}=await sb.from("pending_imports").select("id,filename,storage_path,received_at,status")
+        .eq("status","processed").ilike("filename","%produktion%").order("received_at",{ascending:false}).limit(20);
+      const badRow=target.pending_import_id?(files||[]).find(f=>f.id===target.pending_import_id):(files||[]).find(f=>f.received_at<=target.created_at);
+      if(!badRow){ toast("Die Datei dieser Einspielung wurde nicht gefunden."); return; }
+      const badSnap=await downloadAndParseImport(badRow.storage_path);
+      let prevSnap=null;
+      for(const f of (files||[])){
+        if(f.id===badRow.id||f.received_at>=badRow.received_at) continue;
+        try{ const sn=await downloadAndParseImport(f.storage_path); if(sn.vortag<badSnap.vortag){ prevSnap=sn; break; } }catch(e){}
+      }
+      if(!prevSnap){ toast("Keine vorherige Tagesdatei gefunden – Rücknahme nicht möglich."); return; }
+      await withStateLock(async()=>{
+        removeVortagFromState(badSnap.vortag);
+        // Stand des Vortags neu aufbauen (gleiche Logik wie beim Einspielen;
+        // nicht gelistete FH/AKP werden vom bisherigen Stand übernommen).
+        if(state.latest) state.latest.date=prevSnap.date;
+        mergeSnapshot(prevSnap);
+        await saveData();
+      });
+      // Kontaktwerte: Monatswerte aus der Vortagesdatei; FH/AKP, die nur in
+      // der falschen Datei standen, aus der Tageshistorie neu summiert.
+      await syncAkpContacts(prevSnap); await syncFhContacts(prevSnap);
+      const badMk=badSnap.jahr+"-"+String(badSnap.monat).padStart(2,"0"), prevMk=prevSnap.jahr+"-"+String(prevSnap.monat).padStart(2,"0");
+      const prevAkp=new Set((prevSnap.akp||[]).map(a=>a.nr));
+      const fhRows=[], akpRows=[];
+      for(const [nr,f] of Object.entries(badSnap.fh||{})){
+        const pf=prevSnap.fh[nr];
+        const row={nr,mk:badMk};
+        if(badMk!==prevMk) row.mv=null;
+        else if(!pf){ const v=sumMonthFromDaily(state.dailyFH[nr]||{},badSnap.jahr,badSnap.monat); row.mv=v||null; }
+        else row.mv=pf.monat||0;
+        // Letzter Besuch: Datum aus der falschen Datei wieder auf den Vortagesstand
+        if(f.letzterTermin&&pf&&pf.letzterTermin&&f.letzterTermin>pf.letzterTermin){ row.lb=pf.letzterTermin; row.set_lb=true; }
+        if(badMk!==prevMk||!pf||row.set_lb) fhRows.push(row);
+      }
+      for(const a of (badSnap.akp||[])){
+        if(!a.nr) continue;
+        if(badMk!==prevMk) akpRows.push({nr:a.nr,mk:badMk,mv:null,po:null,f2:null});
+        else if(!prevAkp.has(a.nr)){ const v=sumMonthFromDaily(state.dailyAKP[a.nr]||{},badSnap.jahr,badSnap.monat); akpRows.push({nr:a.nr,mk:badMk,mv:v||null,po:null,f2:null}); }
+      }
+      for(let i=0;i<Math.max(fhRows.length,akpRows.length);i+=500){
+        const {error:e2}=await sb.rpc("import_restore_contacts",{p_fh:fhRows.slice(i,i+500),p_akp:akpRows.slice(i,i+500)});
+        if(e2) throw e2;
+      }
+      if(!target.pending_import_id) target.pending_import_id=badRow.id;
+    }
+    // Logbuch + Mail-Eingang markieren (zurückgenommene Dateien werden NICHT
+    // erneut automatisch eingespielt - Status "reverted").
+    const now=new Date().toISOString(), who=myName||(supaUser&&supaUser.email)||null;
+    await sb.from("import_log").update({reverted_at:now,reverted_by:who}).in("id",chain.map(r=>r.id));
+    const pids=chain.map(r=>r.pending_import_id).filter(Boolean);
+    if(pids.length) await sb.from("pending_imports").update({status:"reverted"}).in("id",pids);
+    await loadFhContactsIndicesAll(); await loadAkpContactsIndex();
+    render();
+    renderImportLog();
+    toast(`✓ Zurückgenommen – Dashboard steht wieder auf ${state.latest&&state.latest.vortag?fmtDate(state.latest.vortag):"dem vorherigen Stand"}`);
+  }catch(e){
+    console.error("revertImport failed:",e);
+    toast("Rücknahme fehlgeschlagen: "+(e.message||e));
+  }finally{ importRevertBusy=false; }
 }
 // Akquiseliste-Einspielung: Benachrichtigungsmail an alle Nutzer mit Rolle
 // admin/aussendienst (siehe Edge Function akq-import-notify, Nutzervorgabe
@@ -6071,6 +6231,7 @@ async function handleFilesLocked(files){
     const wb=XLSX.read(buf,{type:"array",cellDates:true});
     const snap=parseAuswertung(wb);
     if(snap){
+      lastImportBackupId=await createImportBackup(snap,file.name,null);
       mergeSnapshot(snap); await syncAkpContacts(snap); await syncFhContacts(snap); okCount++;
       importedFilenames.push(file.name);
       if(snap.akq&&snap.akq.length) akqImported=true;
@@ -6082,7 +6243,7 @@ async function handleFilesLocked(files){
   toast(`Eingespielt ✓ Stand ${fmtDate(s.vortag)} · ${fmt(Object.keys(s.fh).length)} Händler · ${fmt(s.akp.length)} AKP · ${fmt(s.akq.length)} AKQ`);
   render();
   if(akqImported) notifyAkqImport();
-  logImportEvent("auswertung",importedFilenames.join(", "),{vortag:s.vortag});
+  logImportEvent("auswertung",importedFilenames.join(", "),{vortag:s.vortag,backupId:lastImportBackupId});
 }
 // Automatischer Mail-Import: übernimmt xlsx-Anhänge, die die Edge Function
 // dashboard-mail-poller aus dem Postfach input@wgaustria.at geholt hat
@@ -6164,7 +6325,7 @@ async function processPendingImports(){
       const { data:claimed } = await sb.from("pending_imports")
         .update({status:"processing",claimed_at:new Date().toISOString()}).eq("id",row.id).eq("status","pending").select().maybeSingle();
       if(!claimed) continue;
-      let importType=null,importVortag=null;
+      let importType=null,importVortag=null,importBackupId=null;
       try{
         const { data:blob, error:dlErr } = await sb.storage.from("mail-imports").download(row.storage_path);
         if(dlErr||!blob) throw new Error(dlErr?dlErr.message:"Download fehlgeschlagen");
@@ -6172,6 +6333,7 @@ async function processPendingImports(){
         const wb=XLSX.read(buf,{type:"array",cellDates:true});
         const snap=parseAuswertung(wb);
         if(snap){
+          importBackupId=await createImportBackup(snap,row.filename,row.id);
           mergeSnapshot(snap); await syncAkpContacts(snap); await syncFhContacts(snap);
           snapCount++; importType="auswertung"; importVortag=snap.vortag;
           if(snap.akq&&snap.akq.length) akqImported=true;
@@ -6234,7 +6396,7 @@ async function processPendingImports(){
           }
         }
         await sb.from("pending_imports").update({status:"processed",processed_at:new Date().toISOString()}).eq("id",row.id);
-        logImportEvent(importType||"sonstiges",row.filename,{source:"mail",importedBy:row.source_from,vortag:importVortag});
+        logImportEvent(importType||"sonstiges",row.filename,{source:"mail",importedBy:row.source_from,vortag:importVortag,backupId:importBackupId,pendingImportId:row.id});
       }catch(e){
         await sb.from("pending_imports").update({status:"failed",error:String((e&&e.message)||e),processed_at:new Date().toISOString()}).eq("id",row.id);
       }
