@@ -2575,7 +2575,6 @@ const ZIEL_MIETE_AT = 3000;
 let PERS_MIETEZIELE = {};
 // Monatsziel ist bewusst FLACH (3.000 ÷ 12 = 250, nicht saisonal Q4-
 // gewichtet wie ZIEL_AT) - siehe mieteShare/yearFrac() in renderGoals.
-const ZIEL_MIETE_MONAT = 250;
 // Datenherkunft der Miete-Kachel: Fallback-Text, falls noch nie ein Import
 // stattgefunden hat (mieteLastImport leer) - im Normalfall zeigt die Kachel
 // stattdessen das echte Einspieldatum an (siehe fmtWeekdayDate/
@@ -3457,7 +3456,7 @@ const AUSWERTUNG_INTERVAL_LABEL={daily:"Täglich",weekly:"Wöchentlich",monthly:
 async function renderAdminAuswertungAutoList(){
   const box=$("adminAuswertungAutoList");
   box.innerHTML=`<div class="empty-note">Lädt …</div>`;
-  const [{ data:subs, error:subErr },{ data:sends, error:sendErr }]=await Promise.all([
+  const [{ data:subs, error:subErr },{ data:sends }]=await Promise.all([
     sb.from("auswertung_subscriptions").select("*").order("created_at",{ascending:false}),
     sb.from("auswertung_subscription_sends").select("*").order("sent_at",{ascending:false}),
   ]);
@@ -4051,7 +4050,7 @@ let fhContactsBulkIndex=null;
 // Akquisestaffeln) - statt vier komplett getrennte Full-Table-Scans derselben
 // ~2900-Zeilen-Tabelle bei jedem Aktualisieren (Nutzervorgabe 24.08.2026:
 // "Mietzahlen dauern noch immer ewig beim Datenabgleich"). loadFhMieteIndex/
-// loadFhErledigtSet/loadFhAkqIndex/loadFhContactsBulkIndex bleiben als dünne
+// loadFhAkqIndex/loadFhContactsBulkIndex bleiben als dünne
 // Wrapper bestehen, damit bestehende Aufrufstellen (z.B. nach einem
 // Einzel-Upload) unverändert funktionieren.
 // Reine Aggregationslogik (kein I/O) - baut aus einer Liste fh_contacts-Zeilen
@@ -4065,7 +4064,7 @@ function mergeMonthlyObj(a,b){
   return out;
 }
 function buildFhContactsIndices(rows){
-  const bulkIdx={}, mieteIdx={}, erledigt=new Set(), akqIdx={}, manualNameIdx={}, mieteNameIdx={}, allIdx={};
+  const bulkIdx={}, mieteIdx={}, erledigt=new Set(), akqIdx={}, manualNameIdx={}, allIdx={};
   for(const r of rows){
     if(!r.fh_nr) continue;
     // Alias- und kanonische FH-Nr (FH-Duplikate zusammenführen) können beide
@@ -4088,7 +4087,6 @@ function buildFhContactsIndices(rows){
       };
     }
     if(r.name&&!manualNameIdx[nr]) manualNameIdx[nr]=r.name;
-    if(r.miete_name&&!mieteNameIdx[nr]) mieteNameIdx[nr]=r.miete_name;
     // Jede fh_contacts-Zeile fließt hier ein, auch ganz ohne Akquise-/Miete-/
     // manuellen Namen (dann bleibt name null, Aufrufer fallen auf die FH-Nr
     // zurück) - Priorität wie in fhFallbackFromAkp: akq_name > miete_name > name.
@@ -4105,7 +4103,7 @@ function buildFhContactsIndices(rows){
       search:[exAll&&exAll.search,r.name,r.akq_name,r.miete_name,r.strasse,r.plz,r.ort,r.telefon,r.email,r.ansprechpartner,r.ansprechpartner_email,r.homepage,r.kooperation,r.hauptzweig,r.sonstige_infos].filter(Boolean).join(" "),
     };
   }
-  return {bulkIdx,mieteIdx,erledigt,akqIdx,manualNameIdx,mieteNameIdx,allIdx};
+  return {bulkIdx,mieteIdx,erledigt,akqIdx,manualNameIdx,allIdx};
 }
 // Lädt alle Zeilen einer Tabelle seitenweise, aber PARALLEL statt
 // nacheinander - Performance-Fix 19.09.2026 (Nutzer-Bug-Report "Dashboard
@@ -4156,13 +4154,12 @@ async function loadFhContactsIndicesAll(){
     try{
       const allRows=await fetchAllRowsParallel("fh_contacts",
         "fh_nr,ort,prod_monthly,miete_monthly,neunwochen_erledigt,akq_punkte,akq_staffeln,akq_gl,akq_name,name,miete_name,filialbetriebe,weitere_zuordnung,gesperrt_am,strasse,plz,telefon,email,ansprechpartner,ansprechpartner_email,homepage,kooperation,hauptzweig,sonstige_infos");
-      const {bulkIdx,mieteIdx,erledigt,akqIdx,manualNameIdx,mieteNameIdx,allIdx}=buildFhContactsIndices(allRows);
+      const {bulkIdx,mieteIdx,erledigt,akqIdx,manualNameIdx,allIdx}=buildFhContactsIndices(allRows);
       fhContactsBulkIndex=bulkIdx;
       fhMieteIndex=mieteIdx;
       fhErledigtSet=erledigt;
       fhAkqIndex=akqIdx;
       fhManualNameIndex=manualNameIdx;
-      fhMieteNameIndex=mieteNameIdx;
       fhContactsAllIndex=allIdx;
       loadFilialgruppenSearchIndex();
       if(hasData()) render();
@@ -5658,7 +5655,7 @@ function parseMieteReportLegacy(wb,yearSheets){
     const idxAnzahl=header.findIndex(h=>h==="Anzahl Produktion Mietverträge");
     // Firmenname (Nutzer-Bestätigung 25.08.2026) - deckt Händler ab, die in
     // keiner anderen Quelle (tägliche FH_Liste, AKP, Akquisestaffeln) einen
-    // Namen haben (siehe miete_name/fhMieteNameIndex in fhFallbackFromAkp).
+    // Namen haben (miete_name fließt über fhContactsAllIndex in fhFallbackFromAkp ein).
     const idxBez=header.findIndex(h=>h==="FH Bez (ohne Nr)");
     if(idxFh<0||idxDatum<0) continue;
     for(let i=1;i<rows.length;i++){
@@ -6557,7 +6554,6 @@ async function loadAkpContactsIndex(){
 // fhContactsBulkIndex in EINEM konsolidierten Durchlauf geladen (siehe
 // loadFhContactsIndicesAll oben) statt in einem eigenen Full-Table-Scan.
 let fhErledigtSet=new Set();
-async function loadFhErledigtSet(){ await loadFhContactsIndicesAll(); }
 // Manueller Namens-Fallback (fh_contacts.name, Nutzervorgabe 25.08.2026):
 // letzte Instanz in fhFallbackFromAkp(), für Händler, die weder heute
 // produziert haben, noch einen AKP-Ansprechpartner mit Firma, noch einen
@@ -6569,7 +6565,6 @@ let fhManualNameIndex={};
 // statt der manuellen fh_contacts.name, damit ein Import einen dort
 // eingetragenen Namen nie stillschweigend überschreibt (siehe
 // parseMieteReport/upsertMieteData/fh_sync_miete).
-let fhMieteNameIndex={};
 // Akquisestaffeln je Fachhändler (Punkte + 7 Erreichungsdaten, siehe
 // parseAkquiseStaffeln) - komplett geladen (klein genug), damit Dashboard-
 // Kachel und FH-PopUp ohne Einzelabfrage je Händler rendern können.
@@ -9069,7 +9064,7 @@ function renderGoals(){
   // "Stand: ... Arbeitstag ... erwarteter Jahresanteil...%"-Zeile), da die
   // Miete-Zahlen nur wöchentlich per Freitagsreport (nicht täglich)
   // eingespielt werden und diese Texte das fälschlich suggerieren. Pacing
-  // ist FLACH (yf.f, nicht die Q4-saisonale "share") - siehe ZIEL_MIETE_MONAT.
+  // ist FLACH (yf.f, nicht die Q4-saisonale "share", 3.000 ÷ 12 = 250/Monat).
   const mieteShare=yf.f;
   const mieteTarget=isATv?ZIEL_MIETE_AT:(PERS_MIETEZIELE[currentEmp]||0);
   const mieteIst=mieteJahrFor(currentEmp);
@@ -13030,7 +13025,7 @@ async function saveAuswertungAutoSubscription(){
   }
 }
 function applyAuswertungPreset(preset){
-  const today=new Date(); const y=today.getUTCFullYear?today.getFullYear():today.getFullYear();
+  const today=new Date();
   const yy=today.getFullYear(), mm=today.getMonth(), dd=today.getDate();
   const bis=new Date(Date.UTC(yy,mm,dd));
   let von;
@@ -15373,15 +15368,13 @@ async function exportFhTopFlopPdf(){
     const rows=fhTopFlopRows(ftfPeriod);
     const top=fhTopFlopSorted(rows,ftfN,topSortMode,"top");
     let flop=fhTopFlopSorted(rows,ftfN,flopSortMode,"flop");
-    let flopNoHist=false;
     if(flop===null){
       flop=fhFor(currentEmp).filter(f=>f.vt===0&&f.monat>0&&s.tageIst)
         .map(f=>({...f,cur:0,avg:f.monat/s.tageIst}))
         .sort((a,b)=>b.avg-a.avg).slice(0,ftfN);
-      flopNoHist=true;
     }
     const card=r=>{
-      // Bug-Fund 06.09.2026 (Vollcheck): flopNoHist gilt nur für die
+      // Bug-Fund 06.09.2026 (Vollcheck): der "kein Verlauf"-Fall gilt nur für die
       // FLOP-Liste (Fallback ohne Wochenhistorie, z.B. Tag 1 nach einer
       // Einspielung) - card() wird aber für BEIDE Listen (TOP und FLOP) mit
       // demselben card()-Closure aufgerufen. Bei gesetztem flopNoHist griff
