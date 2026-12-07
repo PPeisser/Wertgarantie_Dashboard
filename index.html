@@ -7266,7 +7266,8 @@ const PERF_QUESTIONS=[
   ["nicht_mehr","Was werde ich nicht mehr machen?"],
   ["unterstuetzung","Wo brauche ich Unterstützung und von wem?"]
 ];
-const PERF_MIN_LEN=50;
+// Nutzervorgabe 07.12.2026: alle Textfelder mind. 20 Zeichen (vorher 50).
+const PERF_MIN_LEN=20;
 const PERF_ADMIN_EMAIL="k.scheiermann@wertgarantie.com";
 let perfEmployee=null, perfReportYear=null, perfReportMonth=null;
 let perfDraftSaveTimer=null, perfDraftSaveBusy=false, perfDraftSaveQueued=false;
@@ -7533,7 +7534,7 @@ function perfGoal6Valid(){
   return (perfAnswers[6].vorhaben||"").trim().length>=PERF_MIN_LEN;
 }
 function renderPerfGoal6Step(goalIdx){
-  const now=new Date(), curMonth=now.getMonth()+1;
+  const curMonth=nextMonthOf(perfReportYear,perfReportMonth).month;
   const prevG=perfPrevReport&&(perfPrevReport.goals||[]).find(g=>g.goal_id===6);
   const prevText=prevG&&prevG.answers&&prevG.answers.vorhaben;
   $("perfBody").innerHTML=`
@@ -7611,7 +7612,7 @@ function renderPerfErgBlock(goalId){
   const snap=perfSnapshots[goalId], erg=perfAnswers[goalId].erg;
   const minCount=goalId===1?4:3, itemLabel=goalId===1?"FLOP-Händler":"Akquisen",
     verb=goalId===1?"wieder aufbauen":"in die Produktion führen";
-  const now=new Date(), curMonth=now.getMonth()+1;
+  const curMonth=nextMonthOf(perfReportYear,perfReportMonth).month;
   const review=(snap.erg&&snap.erg.review)||[];
   const candidates=(snap.erg&&snap.erg.candidates)||[];
   let html=`<div style="margin-top:20px;padding-top:16px;border-top:2px dashed var(--line)">
@@ -7633,7 +7634,7 @@ function renderPerfErgBlock(goalId){
           <div style="font-size:12px;color:var(--muted);margin-bottom:6px">${goalId===1
             ?`Produktion ${fmt(r.monatIst)} Stk. · ${fmtSign(r.diff)} zum Vormonat · ${vjPart}`
             :`Produktion ${fmt(r.monatIst)} Stk. · Ziel ${r.zielErreicht?"erreicht ✓":"nicht erreicht"}`}</div>
-          ${r.prevPlan?`<div style="font-size:11.5px;font-style:italic;color:var(--muted);background:var(--card);border-left:3px solid var(--line);border-radius:4px;padding:6px 10px;margin-bottom:6px;white-space:pre-wrap">Vorgenommen im ${MONATE[prevP.month-1]}: „${escapeHtml(r.prevPlan)}“</div>`:""}
+          ${r.prevPlan?`<div style="font-size:11.5px;font-style:italic;color:var(--muted);background:var(--card);border-left:3px solid var(--line);border-radius:4px;padding:6px 10px;margin-bottom:6px;white-space:pre-wrap">Vorgenommen für ${MONATE[perfReportMonth-1]}: „${escapeHtml(r.prevPlan)}“</div>`:""}
           <textarea class="erg-review-ta" data-nr="${r.nr}" rows="2" placeholder="Konnten die geplanten Maßnahmen umgesetzt werden, wie war die Wirkung?" style="width:100%;font:inherit;border:2px solid var(--line);border-radius:8px;padding:6px 8px">${escapeHtml(erg.reviewTexts[r.nr]||"")}</textarea>
           <div style="font-size:10.5px;color:var(--muted)" id="perfErgReviewCount_${r.nr}"></div>
         </div>`;
@@ -7783,7 +7784,7 @@ async function submitPerfReport(){
 // g.answers.erg existiert nur bei Ziel 1/2 UND aktivierten Ergänzungen zum
 // Absendezeitpunkt - sonst liefert die Funktion "" (kein Bruch bei älteren
 // Berichten oder nicht-berechtigten Mitarbeitern).
-function perfErgReadonlyHtml(goalId,snapshot,answers){
+function perfErgReadonlyHtml(goalId,snapshot,answers,ctx){
   const erg=answers&&answers.erg; if(!erg) return "";
   const review=(snapshot&&snapshot.erg&&snapshot.erg.review)||[];
   const candidates=(snapshot&&snapshot.erg&&snapshot.erg.candidates)||[];
@@ -7818,37 +7819,89 @@ function perfErgReadonlyHtml(goalId,snapshot,answers){
   let html=`<div class="pdf-block" style="${boxStyle}">
     <div style="font-weight:800;font-size:12px;color:var(--wg-navy)">Ergänzung</div>
   </div>`;
-  // Nutzeranfrage 09.09.2026 "hast du die FH Nummer jetzt überall anbei?" -
-  // FH-Nr (und bei Ziel 1 der konkrete VJ-Wert statt nur der reinen
-  // Prozentzahl, analog zum interaktiven Schritt in renderPerfErgBlock())
-  // war hier im Read-only-Bereich (Overview + beide PDFs) bisher nicht
-  // ergänzt worden.
-  // Nutzervorgabe 09.09.2026: den im Vormonat eingetragenen "Geplante
-  // Maßnahmen"-Text als Referenz mit anzeigen (analog renderPerfErgBlock()).
-  const prevP=(snapshot&&snapshot.year&&snapshot.month)?prevMonthOf(snapshot.year,snapshot.month):null;
-  html+=review.map(r=>{
-    const vjPart=goalId===1
+  // Nutzervorgabe 07.12.2026: pro Händler EIN zusammenhängender Block statt
+  // getrennter Review-/Maßnahmen-Blöcke. Wurde ein FH im Vormonat schon
+  // ausgewählt und jetzt erneut, stehen Vorhaben und Rückblicke aller
+  // zusammenhängenden Monate chronologisch untereinander - jeweils mit dem
+  // Monat davor, damit sichtbar bleibt, was man sich in den Vormonaten
+  // vorgenommen hat. ctx.hist = frühere, abgeschickte Berichte desselben
+  // Mitarbeiters ({"YYYY-MM": goals}, siehe perfLoadErgHistory()); fehlt er,
+  // reicht die Kette nur bis zum im Snapshot gespeicherten Vormonats-Vorhaben.
+  const Y=(ctx&&ctx.year)||(snapshot&&snapshot.year), M=(ctx&&ctx.month)||(snapshot&&snapshot.month);
+  const hist=(ctx&&ctx.hist)||{};
+  const reviewByNr={}; review.forEach(r=>{ reviewByNr[r.nr]=r; });
+  const selected=hasSelected?erg.selected:[];
+  const nrs=[...review.map(r=>r.nr),...selected.filter(nr=>!reviewByNr[nr])];
+  const entryCss="border-left:3px solid #DCE7EE;padding:4px 0 4px 10px;margin-top:6px";
+  html+=nrs.map(nr=>{
+    const r=reviewByNr[nr], isSel=selected.includes(nr);
+    const c=candidates.find(x=>x.nr===nr);
+    const entries=(Y&&M)?perfErgTimeline(goalId,nr,Y,M,erg,r,hist):[];
+    const vjPart=r&&goalId===1
       ?(r.vjIst!=null?` · VJ-Monat ${fmt(r.vjIst)} Stk. (${fmtPct(r.vjMonatPct)})`:` · VJ-Monat unbekannt`)
       :"";
-    const prevPlanPart=r.prevPlan?`<div style="font-size:11px;font-style:italic;color:var(--muted);background:var(--card);border-left:3px solid var(--line);border-radius:4px;padding:5px 9px;margin:4px 0;white-space:pre-wrap">Vorgenommen${prevP?" im "+MONATE[prevP.month-1]:""}: „${escapeHtml(r.prevPlan)}“</div>`:"";
+    const beginnPart=goalId===2&&c&&c.beginn?` · angelegt ${fmtDate(c.beginn)}`:"";
+    const name=(c&&c.name)||(r&&r.name)||perfFhNameLookup(nr)||nr;
+    const months=entries.filter(e=>e.kind==="plan").length;
+    const badge=r&&isSel?`<span style="display:inline-block;margin-left:6px;background:#E3F1FA;color:#0B5A8A;font-size:9.5px;font-weight:800;padding:1px 7px;border-radius:99px">erneut ausgewählt${months>2?" · "+months+". Monat":""}</span>`:"";
+    const prodLine=r?`<div style="font-weight:600;margin-top:2px">${goalId===1?`${fmt(r.monatIst)} Stk. · ${fmtSign(r.diff)} zum Vormonat${vjPart}`:`${fmt(r.monatIst)} Stk. · Ziel ${r.zielErreicht?"erreicht ✓":"nicht erreicht"}`}</div>`:"";
+    const lines=entries.map(e=>`<div style="${entryCss}${e.current?";border-left-color:#009FE3":""}">
+        <div style="font-size:10px;font-weight:800;color:${e.current?"#0075AC":"#5D7284"};letter-spacing:.3px">${MONATE[e.month-1]} ${e.year} – ${e.kind==="plan"?"Vorhaben":"Rückblick"}</div>
+        <div style="font-size:12px;white-space:pre-wrap;${e.current||e.kind==="review"?"":"font-style:italic;color:#5D7284"}">${escapeHtml(e.text||"–")}</div>
+      </div>`).join("");
     return `<div class="pdf-block" style="${boxStyle}">
-    <span style="${ergLblStyle}">${escapeHtml(r.name)} · FH ${escapeHtml(r.nr)}</span>
-    <div class="ac-val" style="font-weight:600">${goalId===1?`${fmt(r.monatIst)} Stk. · ${fmtSign(r.diff)} zum Vormonat${vjPart}`:`${fmt(r.monatIst)} Stk. · Ziel ${r.zielErreicht?"erreicht ✓":"nicht erreicht"}`}</div>
-    ${prevPlanPart}
-    <div style="font-size:12px;white-space:pre-wrap">${escapeHtml((erg.reviewTexts&&erg.reviewTexts[r.nr])||"–")}</div>
+    <span style="${ergLblStyle}">${escapeHtml(name)} · FH ${escapeHtml(nr)}${beginnPart}${badge}</span>
+    ${prodLine}
+    ${lines}
   </div>`;
   }).join("");
-  if(hasSelected){
-    html+=erg.selected.map(nr=>{
-      const c=candidates.find(x=>x.nr===nr);
-      const beginnPart=goalId===2&&c&&c.beginn?` · angelegt ${fmtDate(c.beginn)}`:"";
-      return `<div class="pdf-block" style="${boxStyle}">
-        <span style="${ergLblStyle}">${escapeHtml(c?c.name:nr)} · FH ${escapeHtml(nr)}${beginnPart} · geplante Maßnahmen</span>
-        <div style="font-size:12px;white-space:pre-wrap">${escapeHtml((erg.plans&&erg.plans[nr])||"–")}</div>
-      </div>`;
-    }).join("");
-  }
   return html;
+}
+function nextMonthOf(year,month){ return month===12?{year:year+1,month:1}:{year,month:month+1}; }
+// Bug-Report 07.12.2026: "Vorhaben des Monats" stand im PDF mit dem
+// Berichtsmonat (November), im Wizard aber mit dem Monat, für den man sich
+// etwas vornimmt (Dezember). Vorhaben gelten immer für den Folgemonat des
+// Berichtsmonats - Wizard, Übersicht und PDFs nutzen jetzt dieselbe Ableitung.
+function perfPlanMonthLabel(year,month){ const n=nextMonthOf(year,month); return MONATE[n.month-1]+(n.year!==year?" "+n.year:""); }
+// Chronologische Einträge (Vorhaben/Rückblick je Monat) eines Händlers über
+// alle direkt aufeinanderfolgenden Monate, in denen er ausgewählt war.
+// Vorhaben aus dem Bericht für Monat M gelten für M+1 (im Wizard: "werde ich
+// gezielt im <Folgemonat> ..."), der Rückblick im Bericht M betrifft M.
+function perfErgTimeline(goalId,nr,Y,M,erg,reviewRow,hist){
+  const out=[];
+  if(erg.locked&&(erg.selected||[]).includes(nr)){ const nx=nextMonthOf(Y,M); out.push({...nx,kind:"plan",text:(erg.plans||{})[nr]||"",current:true}); }
+  if(reviewRow) out.push({year:Y,month:M,kind:"review",text:(erg.reviewTexts||{})[nr]||""});
+  let linked=!!reviewRow, cy=Y, cm=M, first=true, guard=0;
+  while(linked&&guard++<24){
+    const p=prevMonthOf(cy,cm);
+    const goals=hist[ymKey(p.year,p.month)];
+    const g=goals&&goals.find(x=>x.goal_id===goalId);
+    const pe=g&&g.answers&&g.answers.erg;
+    if(!pe||!(pe.selected||[]).includes(nr)){
+      if(first&&reviewRow&&reviewRow.prevPlan) out.push({year:cy,month:cm,kind:"plan",text:reviewRow.prevPlan});
+      break;
+    }
+    out.push({year:cy,month:cm,kind:"plan",text:(pe.plans||{})[nr]||""});
+    const pRev=((g.snapshot&&g.snapshot.erg&&g.snapshot.erg.review)||[]).some(x=>x.nr===nr);
+    if(pRev) out.push({year:p.year,month:p.month,kind:"review",text:(pe.reviewTexts||{})[nr]||""});
+    linked=pRev; cy=p.year; cm=p.month; first=false;
+  }
+  return out.reverse();
+}
+// Frühere, abgeschickte Berichte (bis 24 Monate zurück) für die
+// Ergänzungs-Verläufe im PDF - {Mitarbeiter: {"YYYY-MM": goals}}. Fehler
+// sind unkritisch: dann zeigt das PDF nur den Vormonat (Snapshot).
+async function perfLoadErgHistory(emps,year,month){
+  const out={}; emps.forEach(e=>out[e]={});
+  if(!emps.length) return out;
+  try{
+    const {data,error}=await sb.from("performance_dialog_reports").select("employee,year,month,goals")
+      .in("employee",emps).eq("is_draft",false).gte("year",year-2).lte("year",year);
+    if(error) throw error;
+    const cur=year*12+month;
+    (data||[]).forEach(r=>{ const k=r.year*12+r.month; if(k<cur&&k>=cur-24&&out[r.employee]) out[r.employee][ymKey(r.year,r.month)]=r.goals||[]; });
+  }catch(e){ console.warn("perfLoadErgHistory:",e); }
+  return out;
 }
 // Nach dem Absenden bleibt das PopUp offen und zeigt eine lesbare Übersicht
 // des gerade abgegebenen Berichts (Nutzervorgabe 24.08.2026: "bei Fertig
@@ -7856,12 +7909,14 @@ function perfErgReadonlyHtml(goalId,snapshot,answers){
 // nach dem Absenden, ohne dass die/der Mitarbeiter:in die eigenen Antworten
 // nochmal sehen konnte (das PDF ging nur per Mail raus, wurde nie angezeigt).
 function renderPerfDoneOverview(goalsPayload,mailFailures){
+  const ovPrev=prevMonthOf(perfReportYear,perfReportMonth);
+  const ovHist=perfPrevReport?{[ymKey(ovPrev.year,ovPrev.month)]:perfPrevReport.goals||[]}:{};
   const goalsHtml=goalsPayload.map(g=>{
     // Ziel 6 "Vorhaben des Monats" hat keine der 4 Standardfragen, nur ein
     // Freitextfeld - eigener Zweig statt PERF_QUESTIONS.
     const qa=g.goal_id===6
       ? `<div style="margin-top:10px">
-          <span class="ac-lbl">Vorhaben ${MONATE[((g.snapshot&&g.snapshot.month)||perfReportMonth)-1]}</span>
+          <span class="ac-lbl">Vorhaben ${perfPlanMonthLabel(perfReportYear,perfReportMonth)}</span>
           <div class="ac-val" style="font-weight:600;white-space:pre-wrap">${escapeHtml((g.answers&&g.answers.vorhaben)||"–")}</div>
         </div>`
       : PERF_QUESTIONS.map(([key,label])=>`
@@ -7873,7 +7928,7 @@ function renderPerfDoneOverview(goalsPayload,mailFailures){
       <div style="font-size:14px;font-weight:900;color:var(--wg-navy);margin-bottom:10px">${escapeHtml(PERF_GOAL_TITLES[g.goal_id]||("Ziel "+g.goal_id))}</div>
       ${perfGoalSystemHtml(g.goal_id,g.snapshot)}
       ${qa}
-      ${perfErgReadonlyHtml(g.goal_id,g.snapshot,g.answers)}
+      ${perfErgReadonlyHtml(g.goal_id,g.snapshot,g.answers,{year:perfReportYear,month:perfReportMonth,hist:ovHist})}
     </div>`;
   }).join("");
   const failureNote=(mailFailures&&mailFailures.length)?`<div class="error" style="margin-bottom:14px">⚠️ Mailversand an ${escapeHtml(mailFailures.join(", "))} ist fehlgeschlagen. Bitte Admin informieren.</div>`:"";
@@ -7954,6 +8009,12 @@ async function renderPdfBlocksToPdf(pdf,blockEls,imgW,pageContentMm,margin,force
     wrapper.style.cssText="position:fixed;left:-99999px;top:0;width:780px;"+(wrapperCss||"");
     wrapper.appendChild(el.cloneNode(true));
     document.body.appendChild(wrapper);
+    // Kopierbarer Text (Bug-Report 07.12.2026, Performance Dialog): wie bei
+    // appendBoxPagesToPdf() Textpositionen VOR dem Rendern erfassen und nach
+    // dem Bild als unsichtbare Ebene darüberlegen.
+    let textRuns=[]; const wrapW=wrapper.offsetWidth||780;
+    try{ textRuns=pdfCollectTextRuns(wrapper); }catch(e){ textRuns=[]; }
+    const textSlices=[];
     let canvas=null, renderErr=null;
     try{ canvas=await html2canvas(wrapper,{scale:2,backgroundColor:"#ffffff",useCORS:true,logging:false}); }
     catch(e){ renderErr=e; }
@@ -7978,6 +8039,7 @@ async function renderPdfBlocksToPdf(pdf,blockEls,imgW,pageContentMm,margin,force
     firstPage=false;
     if(blockImgH<=pageContentMm+0.01){
       pdf.addImage(canvas.toDataURL("image/jpeg",0.95),"JPEG",margin,curY,imgW,blockImgH);
+      textSlices.push({start:0,end:Infinity,page:pdf.getNumberOfPages(),topMm:curY});
       curY+=blockImgH;
     }else{
       // Einzelner Block ist höher als eine volle Seite (seltener Ausreißer,
@@ -7994,10 +8056,13 @@ async function renderPdfBlocksToPdf(pdf,blockEls,imgW,pageContentMm,margin,force
         const sliceImgH=sliceH*imgW/canvas.width;
         if(renderedPx>0) pdf.addPage();
         pdf.addImage(sliceCanvas.toDataURL("image/jpeg",0.95),"JPEG",margin,margin,imgW,sliceImgH);
+        const pxPerBox=canvas.width/wrapW;
+        textSlices.push({start:renderedPx/pxPerBox,end:(renderedPx+sliceH)/pxPerBox,page:pdf.getNumberOfPages(),topMm:margin});
         renderedPx+=sliceH;
         curY=margin+sliceImgH;
       }
     }
+    try{ pdfAddInvisibleText(pdf,textRuns,textSlices,margin,imgW/wrapW); }catch(e){ console.warn("PDF-Textebene fehlgeschlagen:",e); }
   }
 }
 // Baut den PDF-Report für EINEN Mitarbeiter/Monat (aus dem gespeicherten
@@ -8009,10 +8074,11 @@ async function buildPerfReportPdfDoc(employee,year,month,goalsPayload,submittedA
   if(!(window.html2canvas&&window.jspdf&&window.jspdf.jsPDF)) throw new Error("PDF-Modul lädt noch – bitte in 2–3 Sekunden nochmals versuchen.");
   const box=document.createElement("div");
   box.style.cssText="position:fixed;left:-99999px;top:0;width:780px;background:#fff;padding:30px;font-family:'Segoe UI',Arial,sans-serif;color:#10202C";
+  const ergHist=goalsPayload.some(g=>g.answers&&g.answers.erg)?(await perfLoadErgHistory([employee],year,month))[employee]:{};
   const goalBlocks=goalsPayload.map(g=>{
     const qa=g.goal_id===6
       ? `<div style="margin-top:10px">
-          <div style="font-weight:800;font-size:10px;color:#5D7284;letter-spacing:.3px">Vorhaben ${MONATE[((g.snapshot&&g.snapshot.month)||month)-1]}</div>
+          <div style="font-weight:800;font-size:10px;color:#5D7284;letter-spacing:.3px">Vorhaben ${perfPlanMonthLabel(year,month)}</div>
           <div style="font-size:11.5px;color:#10202C;white-space:pre-wrap;margin-top:3px;line-height:1.4">${escapeHtml((g.answers&&g.answers.vorhaben)||"")}</div>
         </div>`
       : PERF_QUESTIONS.map(([key,label])=>`
@@ -8027,7 +8093,7 @@ async function buildPerfReportPdfDoc(employee,year,month,goalsPayload,submittedA
       <div style="font-size:14px;font-weight:900;color:#062A3F;margin-bottom:10px">${escapeHtml(PERF_GOAL_TITLES[g.goal_id]||("Ziel "+g.goal_id))}</div>
       ${perfGoalSystemHtml(g.goal_id,g.snapshot)}
       ${qa}
-    </div>${perfErgReadonlyHtml(g.goal_id,g.snapshot,g.answers)}`;
+    </div>${perfErgReadonlyHtml(g.goal_id,g.snapshot,g.answers,{year,month,hist:ergHist})}`;
   }).join("");
   box.innerHTML=`
     <div class="pdf-block" style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #009FE3;padding-bottom:12px;margin-bottom:18px">
@@ -8237,11 +8303,13 @@ async function buildCombinedPerfReportsPdfDoc(reports,year,month){
   const nowStr=fmtNowDateTime();
   const box=document.createElement("div");
   box.style.cssText="position:fixed;left:-99999px;top:0;width:780px;background:#fff;padding:30px;font-family:'Segoe UI',Arial,sans-serif;color:#10202C";
+  const ergEmps=reports.filter(r=>(r.goals||[]).some(g=>g.answers&&g.answers.erg)).map(r=>r.employee);
+  const ergHistAll=await perfLoadErgHistory(ergEmps,year,month);
   const sections=reports.map(rep=>{
     const goalBlocks=(rep.goals||[]).map(g=>{
       const qa=g.goal_id===6
         ? `<div style="margin-top:10px">
-            <div style="font-weight:800;font-size:10px;color:#5D7284;letter-spacing:.3px">Vorhaben ${MONATE[((g.snapshot&&g.snapshot.month)||month)-1]}</div>
+            <div style="font-weight:800;font-size:10px;color:#5D7284;letter-spacing:.3px">Vorhaben ${perfPlanMonthLabel(year,month)}</div>
             <div style="font-size:11.5px;color:#10202C;white-space:pre-wrap;margin-top:3px;line-height:1.4">${escapeHtml((g.answers&&g.answers.vorhaben)||"")}</div>
           </div>`
         : PERF_QUESTIONS.map(([key,label])=>`
@@ -8255,7 +8323,7 @@ async function buildCombinedPerfReportsPdfDoc(reports,year,month){
         <div style="font-size:14px;font-weight:900;color:#062A3F;margin-bottom:10px">${escapeHtml(PERF_GOAL_TITLES[g.goal_id]||("Ziel "+g.goal_id))}</div>
         ${perfGoalSystemHtml(g.goal_id,g.snapshot)}
         ${qa}
-      </div>${perfErgReadonlyHtml(g.goal_id,g.snapshot,g.answers)}`;
+      </div>${perfErgReadonlyHtml(g.goal_id,g.snapshot,g.answers,{year,month,hist:ergHistAll[rep.employee]||{}})}`;
     }).join("");
     // "pdf-employee-start" markiert zusätzlich den Beginn eines neuen
     // Mitarbeiters (Nutzervorgabe 09.09.2026: "immer nach jedem Mitarbeiter
@@ -11665,7 +11733,7 @@ function pdfAddInvisibleText(pdf,runs,slices,margin,mmPerBoxPx){
     const fsPt=Math.max(1,r.fsPx*mmPerBoxPx/0.352778);
     pdf.setFontSize(fsPt);
     const x=margin+r.x*mmPerBoxPx;
-    const baseline=margin+(r.y-sl.start+(r.h-r.fsPx)/2+r.fsPx*0.82)*mmPerBoxPx;
+    const baseline=(sl.topMm!=null?sl.topMm:margin)+(r.y-sl.start+(r.h-r.fsPx)/2+r.fsPx*0.82)*mmPerBoxPx;
     const target=(r.x2-r.x)*mmPerBoxPx, natural=pdf.getTextWidth(text);
     const opts={renderingMode:"invisible",baseline:"alphabetic"};
     if(text.length>1&&natural>0) opts.charSpace=(target-natural)/(text.length-1);
