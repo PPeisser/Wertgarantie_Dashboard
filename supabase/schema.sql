@@ -1153,3 +1153,8 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 -- Einspielung, die letzten 10 bleiben), import_log.backup_id/
 -- pending_import_id/reverted_at/reverted_by, RPCs import_backup_contacts /
 -- import_restore_contacts (nur Admin), pending_imports.status 'reverted'.
+
+-- Migration user_settings_akp_daily_enabled (10.12.2026): Nutzer-Einstellung
+-- "Tagesproduktion im AKP-PopUp anzeigen"; wirksam nur bei Admin-Schalter
+-- dashboard_kv "akp_daily_enabled" = '1'.
+-- alter table public.user_settings add column if not exists akp_daily_enabled boolean not null default false;

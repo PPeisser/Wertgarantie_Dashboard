@@ -697,6 +697,9 @@ td .betr{font-size:11px;color:var(--muted)}
 .ac-yearly-table th{text-align:right;font-weight:800;color:var(--muted);padding:4px 8px;font-size:10.5px}
 .ac-yearly-table th:first-child,.ac-yearly-table td:first-child{text-align:left}
 .ac-yearly-table td{text-align:right;padding:5px 8px;border-top:1px solid #ECF2F6;font-weight:700}
+/* AKP-Tagesproduktion im PopUp: schmal genug fürs iPhone ohne Querscrollen */
+.akd-tbl th,.akd-tbl td{padding:5px 6px;white-space:nowrap}
+@media (max-width:640px){ .akd-tbl{font-size:12px} .akd-tbl th,.akd-tbl td{padding:5px 4px} }
 
 /* ---------- Toast ---------- */
 #toast{
@@ -1276,6 +1279,15 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
       </div>
     </div>
 
+    <div id="setAkpDailySection" class="hidden">
+      <h4 style="margin:20px 0 8px;color:var(--wg-navy);font-size:14px">📅 AKP-Ansicht</h4>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;flex-wrap:wrap">
+        <input type="checkbox" id="setAkpDailyChk" style="width:17px;height:17px;flex-shrink:0">
+        Tagesproduktion im AKP-PopUp anzeigen
+      </label>
+      <div class="hint">Zeigt im PopUp jedes AKP die Produktion je Tag mit Monatsauswahl (wie bei den Gruppen). Tag antippen = Tages-PDF. Wird sofort gespeichert.</div>
+    </div>
+
     <h4 style="margin:20px 0 8px;color:var(--wg-navy);font-size:14px">🎓 Trainerbetreuung</h4>
     <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;flex-wrap:wrap">
       Wochenbericht per Mail:
@@ -1765,6 +1777,13 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
     <div id="acQuotesInfo" style="font-size:12px;color:var(--muted);font-weight:600;margin-bottom:8px"></div>
     <div id="acMonthly"></div>
     <div id="acYearlyTrend"></div>
+    <div id="acDailyBlock" class="hidden">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:20px 0 8px">
+        <h4 style="margin:0;color:var(--wg-navy);font-size:13px">Produktion nach Tag</h4>
+        <select id="acDailyYm" style="padding:5px 8px;font-size:12.5px"></select>
+      </div>
+      <div id="acDaily"></div>
+    </div>
     <div id="acStornoBlock" class="hidden">
       <h4 style="margin:20px 0 4px;color:var(--wg-navy);font-size:13px;display:flex;align-items:center;gap:6px">Stornoquoten
         <button type="button" id="acStornoInfoBtn" title="Erklärung zu den Stornoquoten" style="background:none;border:none;cursor:pointer;font-size:13px;padding:0;line-height:1">ℹ️</button>
@@ -2112,6 +2131,10 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
       <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;background:var(--panel-2,#F3F7FA);border-radius:8px;padding:8px 12px;width:fit-content">
         <input type="checkbox" id="akpPeerCompareEnabledChk" style="width:17px;height:17px;flex-shrink:0">
         AKP-Vergleich (PopUp)
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;background:var(--panel-2,#F3F7FA);border-radius:8px;padding:8px 12px;width:fit-content" title="Gibt die Tagesproduktion im AKP-PopUp frei - jede:r Mitarbeiter:in schaltet sie dann selbst in den Einstellungen ein.">
+        <input type="checkbox" id="akpDailyEnabledChk" style="width:17px;height:17px;flex-shrink:0">
+        AKP-Tagesproduktion (PopUp, pro Nutzer in den Einstellungen)
       </label>
       <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;background:var(--panel-2,#F3F7FA);border-radius:8px;padding:8px 12px;width:fit-content">
         <input type="checkbox" id="deckungsgradEnabledChk" style="width:17px;height:17px;flex-shrink:0">
@@ -2669,6 +2692,11 @@ let fhSearchEnabled = false;
 // Vergleichsgruppe anfangs noch ausreichend Historie). Standardmäßig aus,
 // bis Wert aus der DB geladen wurde.
 let akpPeerCompareEnabled = false;
+// Tagesproduktion im AKP-PopUp (Nutzervorgabe 10.12.2026):
+// Admin-Schalter (dashboard_kv "akp_daily_enabled") gibt die Funktion frei,
+// sichtbar wird sie dann pro Nutzer über user_settings.akp_daily_enabled
+// (Einstellungen). Beide standardmäßig aus.
+let akpDailyEnabled = false;
 // Zeitraum (Kalenderjahre inkl. laufendem Jahr) ohne Produktion, ab dem ein
 // FH/AKP in der Karteileichen-Review-Liste (Admin-Panel, DSGVO-Befund N-2)
 // als Kandidat auftaucht (dashboard_kv-Key "karteileichen_jahre") - rein ein
@@ -2769,9 +2797,9 @@ async function fetchProfile(){
   return null;
 }
 /* ---------- Einstellungen (pro Nutzer: Passwort, Benachrichtigungen) ---------- */
-let userSettings = { notif_akp_enabled:false, notif_akp_days:30, notif_fh_enabled:false, notif_fh_days:30, notif_scope:"own", notif_trainerbetreuung_frequency:"weekly" };
+let userSettings = { notif_akp_enabled:false, notif_akp_days:30, notif_fh_enabled:false, notif_fh_days:30, notif_scope:"own", notif_trainerbetreuung_frequency:"weekly", akp_daily_enabled:false };
 async function loadUserSettings(){
-  userSettings = { notif_akp_enabled:false, notif_akp_days:30, notif_fh_enabled:false, notif_fh_days:30, notif_scope:"own", notif_trainerbetreuung_frequency:"weekly" };
+  userSettings = { notif_akp_enabled:false, notif_akp_days:30, notif_fh_enabled:false, notif_fh_days:30, notif_scope:"own", notif_trainerbetreuung_frequency:"weekly", akp_daily_enabled:false };
   try{
     if(sb && supaUser){
       const { data, error } = await sb.from("user_settings").select("*").eq("user_id",supaUser.id).maybeSingle();
@@ -2789,6 +2817,7 @@ async function saveUserSettings(){
     notif_fh_days:userSettings.notif_fh_days,
     notif_scope:userSettings.notif_scope,
     notif_trainerbetreuung_frequency:userSettings.notif_trainerbetreuung_frequency,
+    akp_daily_enabled:!!userSettings.akp_daily_enabled,
     updated_at:new Date().toISOString()
   };
   const { error } = await sb.from("user_settings").upsert(row,{onConflict:"user_id"});
@@ -3390,6 +3419,7 @@ function openAdminModal(){
   $("perfDialogAdminEnabledChk").checked=perfDialogAdminEnabled;
   $("fhSearchEnabledChk").checked=fhSearchEnabled;
   $("akpPeerCompareEnabledChk").checked=akpPeerCompareEnabled;
+  $("akpDailyEnabledChk").checked=akpDailyEnabled;
   $("deckungsgradEnabledChk").checked=deckungsgradEnabled;
   $("empRankingEnabledChk").checked=empRankingEnabled;
   $("stornoquotenEnabledChk").checked=stornoquotenEnabled;
@@ -3807,6 +3837,19 @@ async function toggleFhSearchEnabled(){
     toast("Speichern fehlgeschlagen: "+(e.message||e));
   }
 }
+async function toggleAkpDailyEnabled(){
+  const on=$("akpDailyEnabledChk").checked;
+  akpDailyEnabled=on;
+  if(akpContactCurrent&&!$("akpContactModal").classList.contains("hidden")){
+    try{ renderAkpDaily(); }catch(e){ console.error("renderAkpDaily (toggle):",e); }
+  }
+  try{
+    await stSet("akp_daily_enabled",on?"1":"0");
+    toast(on?"AKP-Tagesproduktion freigegeben ✓ (Mitarbeiter aktivieren sie in den Einstellungen)":"AKP-Tagesproduktion deaktiviert");
+  }catch(e){
+    toast("Speichern fehlgeschlagen: "+(e.message||e));
+  }
+}
 async function toggleAkpPeerCompareEnabled(){
   const on=$("akpPeerCompareEnabledChk").checked;
   akpPeerCompareEnabled=on;
@@ -4008,6 +4051,8 @@ function showSettingsModal(){
   $("setFhDays").value=String(userSettings.notif_fh_days||30);
   $("setTbFreq").value=userSettings.notif_trainerbetreuung_frequency||"weekly";
   $("setAftersalesSection").classList.toggle("hidden",!aftersalesEnabled);
+  $("setAkpDailySection").classList.toggle("hidden",!akpDailyEnabled);
+  $("setAkpDailyChk").checked=!!userSettings.akp_daily_enabled;
   $("settingsModal").classList.remove("hidden");
   renderImportLog();
 }
@@ -4033,6 +4078,13 @@ function syncSettingsFormToState(){
   userSettings.notif_fh_enabled=$("setFhEnabled").checked;
   userSettings.notif_fh_days=+$("setFhDays").value;
   userSettings.notif_trainerbetreuung_frequency=$("setTbFreq").value;
+}
+async function toggleUserAkpDaily(){
+  const on=$("setAkpDailyChk").checked;
+  userSettings.akp_daily_enabled=on;
+  try{ await saveUserSettings(); toast(on?"Tagesproduktion im AKP-PopUp aktiviert ✓":"Tagesproduktion im AKP-PopUp ausgeblendet"); }
+  catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
+  if(akpContactCurrent&&!$("akpContactModal").classList.contains("hidden")){ try{ renderAkpDaily(); }catch(e){} }
 }
 async function doSaveSettings(){
   syncSettingsFormToState();
@@ -8710,7 +8762,7 @@ async function loadAll(){
     "wg-state","wg-goals","performance_dialog_enabled","performance_dialog_admin_enabled",
     "chefgespraech_enabled","kooperationsgespraech_enabled","auswertung_enabled","fh_ziel_enabled",
     "auswertung_send_employee_allowed","auswertung_send_external_allowed",
-    "fh_search_enabled","akp_peer_compare_enabled","karteileichen_jahre","karteileichen_review_fh",
+    "fh_search_enabled","akp_peer_compare_enabled","akp_daily_enabled","karteileichen_jahre","karteileichen_review_fh",
     "karteileichen_review_akp","deckungsgrad_enabled","deckungsgrad_visible_metrics",
     "emp_ranking_enabled","stornoquoten_enabled","miete_last_import","akq_import_notify_enabled",
     "perf_ergaenzungen_enabled","akquisequote_at_enabled","neunwochen_all_enabled","trainerbetreuung_enabled"
@@ -8727,6 +8779,7 @@ async function loadAll(){
   fhZielEnabled=kv["fh_ziel_enabled"]==="1";
   fhSearchEnabled=kv["fh_search_enabled"]==="1";
   akpPeerCompareEnabled=kv["akp_peer_compare_enabled"]==="1";
+  akpDailyEnabled=kv["akp_daily_enabled"]==="1";
   karteileichenJahre=parseInt(kv["karteileichen_jahre"])||3;
   try{ const r=kv["karteileichen_review_fh"]; fhKarteileichenReview=r?JSON.parse(r):null; }catch(e){}
   try{ const r=kv["karteileichen_review_akp"]; akpKarteileichenReview=r?JSON.parse(r):null; }catch(e){}
@@ -11053,6 +11106,56 @@ function akpGruppeDailyHtml(per,ym,forPdf){
     </div>
     <div${blockCls} style="font-size:11px;color:var(--muted);margin-top:6px">${forPdf?"":"📄 Tag antippen = Tages-PDF mit Produktion und 3-für-2-Quote je AKP. "}„–“ = an diesem Tag keine Einspielung (z.B. Sonn-/Feiertag) bzw. bei „Beitragsfrei“: noch kein Tageswert (Erfassung ab 30.11.2026). Die Monatssumme aus Tageswerten kann von der Monatsproduktion oben abweichen, wenn Einspielungen fehlen.</div>`;
 }
+// Tagesproduktion eines EINZELNEN AKP (Nutzervorgabe 10.12.2026, "wie bei
+// den Gruppen"): gleiche Datenbasis wie akpGruppeDailyData() (state.dailyAKP,
+// dailyAKPbf, dailyAKPq3), Monat per Auswahl, Klick auf einen Tag = Tages-PDF.
+let akpDailyYm=null;
+function akpDailyVisible(){ return akpDailyEnabled&&!!userSettings.akp_daily_enabled; }
+function renderAkpDaily(){
+  const block=$("acDailyBlock"); if(!block) return;
+  const c=akpContactCurrent;
+  if(!akpDailyVisible()||!c||!c.nr){ block.classList.add("hidden"); return; }
+  block.classList.remove("hidden");
+  const per=akpGruppeCompute([c]).per;
+  const opts=akpGruppeMonthOptions(per);
+  if(!akpDailyYm||!opts.includes(akpDailyYm)) akpDailyYm=opts[0]||iso(new Date()).slice(0,7);
+  const sel=$("acDailyYm");
+  sel.innerHTML=opts.map(ym=>{ const [y,m]=ym.split("-").map(Number); return `<option value="${ym}"${ym===akpDailyYm?" selected":""}>${MONATE[m-1]} ${y}</option>`; }).join("");
+  sel.onchange=()=>{ akpDailyYm=sel.value; $("acDaily").innerHTML=akpSingleDailyHtml(per[0],akpDailyYm); wireAkpDailyDays(); };
+  $("acDaily").innerHTML=akpSingleDailyHtml(per[0],akpDailyYm);
+  wireAkpDailyDays();
+}
+function wireAkpDailyDays(){
+  const c=akpContactCurrent; if(!c) return;
+  const title=[c.vorname,c.nachname].filter(Boolean).join(" ")||c.nr;
+  $("acDaily").querySelectorAll(".akg-day").forEach(tr=>tr.onclick=()=>openPdfTargetChoice(()=>exportAkpGruppeDayPdf(tr.dataset.day,{members:[c],title,kind:"AKP"})));
+}
+function akpSingleDailyHtml(a,ym){
+  const {days,monthSum,anyImport}=akpGruppeDailyData([a],ym);
+  const [y,m]=ym.split("-").map(Number);
+  if(!anyImport) return `<div class="empty-note">Für ${MONATE[m-1]} ${y} liegen keine Tageswerte vor (Tageswerte gibt es erst ab Beginn der täglichen Einspielung).</div>`;
+  const wd=["So","Mo","Di","Mi","Do","Fr","Sa"];
+  const q3Hist=(state.dailyAKPq3&&state.dailyAKPq3[a.nr])||{};
+  const pct=v=>v!=null?(Number(v)*100).toFixed(1).replace(".",",")+" %":"–";
+  let prodTage=0, bfSum=null;
+  // Tage nach der letzten Einspielung (Rest des laufenden Monats) weglassen
+  const lastImp=days.filter(dd=>dd.imported).map(dd=>dd.iso).pop();
+  const rows=days.filter(dd=>dd.iso<=lastImp).reverse().map(dd=>{
+    const dt=new Date(dd.iso+"T00:00:00Z");
+    const label=wd[dt.getUTCDay()]+", "+dd.iso.slice(8,10)+"."+dd.iso.slice(5,7)+".";
+    if(dd.sum>0) prodTage++;
+    if(dd.imported&&dd.bf!=null) bfSum=(bfSum||0)+dd.bf;
+    const click=dd.imported?` class="akg-day" data-day="${dd.iso}" title="Tages-PDF erstellen" style="cursor:pointer"`:"";
+    return `<tr${click}><td>${dd.imported?`<span style="color:var(--wg-blue);font-weight:800">${label}</span> <span style="font-size:11px">📄</span>`:label}</td><td class="r">${dd.imported?(dd.sum?`<b>${fmt(dd.sum)}</b>`:"0"):`<span style="color:var(--muted)">–</span>`}</td><td class="r">${dd.imported&&dd.bf!=null?fmt(dd.bf):"–"}</td><td class="r">${dd.imported?pct(q3Hist[dd.iso]):"–"}</td></tr>`;
+  }).join("");
+  return `<div style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:10px">
+      <div><span class="ac-lbl">Summe ${MONATE[m-1]} ${y} (aus Tageswerten)</span><div class="ac-val" style="font-size:18px;font-weight:900;color:var(--wg-navy)">${fmt(monthSum)} Stk.</div></div>
+      <div><span class="ac-lbl">Tage mit Produktion</span><div class="ac-val" style="font-size:18px;font-weight:900;color:var(--wg-navy)">${prodTage}</div></div>
+      ${bfSum!=null?`<div><span class="ac-lbl">davon beitragsfrei</span><div class="ac-val" style="font-size:18px;font-weight:900;color:var(--wg-navy)">${fmt(bfSum)} Stk.</div></div>`:""}
+    </div>
+    <div style="overflow:auto"><table class="ac-yearly-table akd-tbl"><thead><tr><th>Tag</th><th class="r">Stk.</th><th class="r">Beitr.-frei</th><th class="r">3 für 2</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div style="font-size:11px;color:var(--muted);margin-top:6px">📄 Tag antippen = Tages-PDF. „–“ = an diesem Tag keine Einspielung (z.B. Sonn-/Feiertag) bzw. noch kein gespeicherter Tageswert (Beitragsfrei ab 30.11.2026, 3 für 2 ab 28.11.2026).</div>`;
+}
 function akpGruppeMonthOptions(per){
   const yms=new Set();
   per.forEach(a=>Object.keys(a.daily).forEach(d=>yms.add(d.slice(0,7))));
@@ -11207,15 +11310,19 @@ async function backfillAkpBeitragsfreiHistory(){
   }finally{ bfBackfillBusy=false; }
 }
 let akpGruppeDayPdfBusy=false;
-async function exportAkpGruppeDayPdf(dayIso){
+// opts (optional, Nutzervorgabe 10.12.2026): {members,title,kind} - für das
+// Tages-PDF eines einzelnen AKP aus dem AKP-PopUp; ohne opts wie bisher die
+// aktuell geöffnete Gruppe.
+async function exportAkpGruppeDayPdf(dayIso,opts){
   if(akpGruppeDayPdfBusy) return;
   if(!(window.html2canvas&&window.jspdf&&window.jspdf.jsPDF)){ toast("PDF-Modul lädt noch – bitte in 2–3 Sekunden nochmals klicken."); pdfSendTarget=null; return; }
-  if(!akpGruppeValue||!akpGruppeMembers.length) return;
+  const members=(opts&&opts.members)||akpGruppeMembers, title=(opts&&opts.title)||akpGruppeValue, kind=(opts&&opts.kind)||"Gruppe (AKP)";
+  if(!title||!members.length) return;
   akpGruppeDayPdfBusy=true;
   toast("Tages-PDF wird erstellt …");
   const box=document.createElement("div");
   try{
-    const {per}=akpGruppeCompute(akpGruppeMembers);
+    const {per}=akpGruppeCompute(members);
     const ym=dayIso.slice(0,7);
     const pctTxt=v=>v!=null?(v*100).toFixed(1).replace(".",",")+" %":"–";
     let anyFallback=false;
@@ -11255,8 +11362,8 @@ async function exportAkpGruppeDayPdf(dayIso){
     box.innerHTML=`
       <div class="pdf-block" style="border-bottom:2px solid #000;padding-bottom:10px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;gap:10px">
         <div>
-          <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.4px">Tagesproduktion · Gruppe (AKP)</div>
-          <div style="font-size:20px;font-weight:900;margin-top:2px">${escapeHtml(akpGruppeValue)}</div>
+          <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.4px">Tagesproduktion · ${escapeHtml(kind)}</div>
+          <div style="font-size:20px;font-weight:900;margin-top:2px">${escapeHtml(title)}</div>
           <div style="font-size:13px;font-weight:700;margin-top:2px">${dayLabel}</div>
         </div>
         <div style="font-size:10px;text-align:right;white-space:nowrap">Wertgarantie Performance Dashboard<br>Erstellt am: ${fmtNowDateTime()}</div>
@@ -11277,7 +11384,7 @@ async function exportAkpGruppeDayPdf(dayIso){
     document.body.appendChild(box);
     await new Promise(r=>setTimeout(r,30));
     const pdf=await pdfBoxRenderToPdf(box);
-    await finalizePdf(pdf,"Tagesproduktion_"+asciiFilenamePart(akpGruppeValue)+"_"+dayIso+".pdf");
+    await finalizePdf(pdf,"Tagesproduktion_"+asciiFilenamePart(title)+"_"+dayIso+".pdf");
   }catch(e){
     console.error("exportAkpGruppeDayPdf failed:",e);
     toast("PDF-Erstellung fehlgeschlagen: "+(e.message||e));
@@ -15112,6 +15219,7 @@ async function openAkpContact(nr,fallbackName){
   renderAkpContactView();
   renderAkpMonthly();
   renderAkpYearlyTrend();
+  renderAkpDaily();
   renderAkpStornoSection();
   $("acPeerCompare").innerHTML='<div class="empty-note">Vergleichsgruppe wird geladen …</div>';
   if(c.fh_nr){
@@ -16288,6 +16396,8 @@ $("auswertungSendExternalAllowedChk").onchange=toggleAuswertungSendExternalAllow
 $("fhZielEnabledChk").onchange=toggleFhZielEnabled;
 $("fhSearchEnabledChk").onchange=toggleFhSearchEnabled;
 $("akpPeerCompareEnabledChk").onchange=toggleAkpPeerCompareEnabled;
+$("akpDailyEnabledChk").onchange=toggleAkpDailyEnabled;
+$("setAkpDailyChk").onchange=toggleUserAkpDaily;
 $("deckungsgradEnabledChk").onchange=toggleDeckungsgradEnabled;
 $("deckungsgradVisibilityBtn").onclick=openDeckungsgradVisibilityModal;
 $("dgVisAllChk").onchange=()=>{
