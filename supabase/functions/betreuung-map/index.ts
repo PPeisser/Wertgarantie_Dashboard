@@ -91,9 +91,21 @@ Deno.serve(async (req) => {
         zoom: String(zoom), size: w + "x" + h, scale: "2",
         maptype: "roadmap", language: "de", region: "at", key,
       });
-      // Dezente Karte: POIs/Transit aus, damit die nummerierten Händler-
-      // Markierungen (zeichnet der Client) gut lesbar bleiben.
-      for (const st of ["feature:poi|visibility:off", "feature:transit|visibility:off", "feature:road|element:labels.icon|visibility:off"]) {
+      // Dezente, helle Karte (Überarbeitung 14.12.2026): POIs/Transit aus,
+      // Farben zurückgenommen, Bundesländergrenzen sichtbar - damit die
+      // nummerierten Händler-Markierungen (zeichnet der Client) klar
+      // hervortreten.
+      for (const st of [
+        "feature:poi|visibility:off",
+        "feature:transit|visibility:off",
+        "feature:road|element:labels.icon|visibility:off",
+        "element:geometry|saturation:-45",
+        "feature:landscape|element:geometry|color:0xf2f5f7",
+        "feature:water|element:geometry|color:0xc6dceb",
+        "feature:road.local|visibility:simplified",
+        "feature:administrative.province|element:geometry.stroke|color:0x8a9cab|weight:1.4",
+        "feature:administrative.country|element:geometry.stroke|color:0x5d7284|weight:2",
+      ]) {
         qs.append("style", st);
       }
       const r = await fetch("https://maps.googleapis.com/maps/api/staticmap?" + qs.toString());

@@ -1911,6 +1911,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
         <label><input type="checkbox" id="btlVj"> Vorjahresproduktion inkl. Vergleich zum LJ</label>
         <label><input type="checkbox" id="btlMonthly"> Monatliche Produktion</label>
         <label><input type="checkbox" id="btlMap"> 🗺️ Karte mit nummerierten Standorten (erste Seite)</label>
+        <label style="padding-left:25px;font-weight:600"><input type="checkbox" id="btlMapDetail" checked> Detailkarten für dichte Gebiete (z.B. Raum Wien)</label>
         <label><input type="checkbox" id="btlHideEmpty" checked> Händler ohne Produktion (LJ und VJ) ausblenden</label>
       </div>
       <div class="error" id="btlHint"></div>
@@ -11969,7 +11970,9 @@ function pdfAddInvisibleText(pdf,runs,slices,margin,mmPerBoxPx){
 // (bevorzugt an .pdf-block-Enden, sonst zwischen zwei Tabellenzeilen statt
 // mitten durch eine Zeile), dann seitenweise in Paketen rendern, deren
 // Canvas sicher unter dem Limit bleibt (html2canvas y/height = Ausschnitt).
-async function appendBoxPagesToPdf(pdf,box,newPage,format,orientation){
+// jpegQuality (optional, Standard 0.95): z.B. 0.8 bei sehr langen Listen
+// (Betreuungsliste "Alle Betreuer"), damit das PDF noch per Mail passt.
+async function appendBoxPagesToPdf(pdf,box,newPage,format,orientation,jpegQuality){
   if(newPage) pdf.addPage(format,orientation);
   const textRuns=pdfCollectTextRuns(box);
   const textSlices=[];
@@ -12067,7 +12070,7 @@ async function appendBoxPagesToPdf(pdf,box,newPage,format,orientation){
       sliceCanvas.getContext("2d").drawImage(canvas,0,sy,canvas.width,sh,0,0,canvas.width,sh);
       if(!first) pdf.addPage(format,orientation);
       first=false;
-      pdf.addImage(sliceCanvas.toDataURL("image/jpeg",0.95),"JPEG",margin,margin,imgW,sh/pxPerBoxPx*mmPerBoxPx);
+      pdf.addImage(sliceCanvas.toDataURL("image/jpeg",jpegQuality||0.95),"JPEG",margin,margin,imgW,sh/pxPerBoxPx*mmPerBoxPx);
       textSlices.push({start:pg.start,end:pg.end,page:pdf.getNumberOfPages()});
     }
     i=j+1;
@@ -13961,14 +13964,16 @@ async function renderAuswertungExcelJs(model){
     pageSetup(ws,0,false);
   }
   // Karte (Betreuungsliste): Bild als eigenes Blatt nach der Übersicht.
-  if(model.mapImage){
-    const ws=wb.addWorksheet("Karte",{views:[{showGridLines:false}]});
+  const maps=model.mapImages||(model.mapImage?[{title:"Übersicht",img:model.mapImage}]:[]);
+  maps.forEach((m,i)=>{
+    const nm=(i===0?"Karte":"Karte "+(i+1)+" "+String(m.title||"").replace(/^Detail \d+:?\s*/,"")).replace(/[\\\/?*\[\]:]/g," ").slice(0,31).trim();
+    const ws=wb.addWorksheet(nm,{views:[{showGridLines:false}]});
     ws.columns=Array.from({length:12},()=>({width:12}));
-    titleBlock(ws,12,"Standorte (Nummer = Nr in der Liste)");
-    const imgId=wb.addImage({base64:model.mapImage,extension:"png"});
-    ws.addImage(imgId,{tl:{col:0.2,row:6},ext:{width:900,height:636}});
+    titleBlock(ws,12,"Standorte – "+(m.title||"Karte")+" (Nummer = Nr in der Liste)");
+    const imgId=wb.addImage({base64:m.img,extension:/^data:image\/jpe?g/.test(m.img)?"jpeg":"png"});
+    ws.addImage(imgId,{tl:{col:0.2,row:6},ext:{width:960,height:Math.round(960*BTL_FRAME.H/BTL_FRAME.W)}});
     pageSetup(ws,0,true);
-  }
+  });
   // Tabellenblätter
   for(const sh of model.sheets){
     const nCols=sh.columns.length;
@@ -16478,6 +16483,7 @@ function betreuungOptions(){
     vj:$("btlVj").checked,
     monthly:$("btlMonthly").checked,
     map:$("btlMap").checked,
+    mapDetail:$("btlMapDetail").checked,
   };
 }
 async function betreuungChunks(arr,size,fn){
@@ -16595,53 +16601,145 @@ function mercLat(y,z){ const n=Math.PI-2*Math.PI*y/(256*Math.pow(2,z)); return 1
 // Karte als PNG-DataURL: Google-Hintergrund (Maps Static API über die Edge
 // Function) + selbst gezeichnete, nummerierte Markierungen. Ohne Google
 // (API nicht aktiviert/Fehler) dezenter Hintergrund mit Orientierungsorten.
-async function betreuungRenderMap(data){
-  const pts=data.list.filter(x=>x.geo);
-  if(!pts.length) return {img:null,missing:data.list.length,google:false};
-  const W=640, H=452, SC=2, PAD=34;
+// Karten (Überarbeitung 14.12.2026, Nutzervorgabe "Ausschnitt besser"):
+// - Rahmen im Seitenverhältnis der Kartenfläche im PDF (Querformat), Zoom so
+//   hoch wie möglich, Ausschnitt eng um die Händler.
+// - Standorte außerhalb Österreichs (Fehl-Geocoding) verzerren den Ausschnitt
+//   nicht mehr, sie werden nur in der Fußnote gezählt.
+// - Detailkarten: liegen in der Übersicht viele Markierungen übereinander,
+//   bekommen die dichtesten Gebiete (z.B. Raum Wien/Graz) je eine eigene,
+//   stärker gezoomte Seite (max. 6) mit denselben Nummern.
+const BTL_AT_BOUNDS={minLat:46.3,maxLat:49.1,minLng:9.4,maxLng:17.3};
+// Kartenfläche aus 2x2 Google-Kacheln (je 640x372, scale 2): eine Zoomstufe
+// näher als ein Einzelbild - Google liefert nur ganze Zoomstufen und max.
+// 640 px je Bild. Jede Kachel behält ihr Google-Logo/Copyright.
+const BTL_FRAME={W:1280,H:744,PAD:44,TW:640,TH:372};
+function btlFitZoom(pts,maxZ){
   const lats=pts.map(p=>p.geo.lat), lngs=pts.map(p=>p.geo.lng);
   const minLat=Math.min(...lats), maxLat=Math.max(...lats), minLng=Math.min(...lngs), maxLng=Math.max(...lngs);
-  let z=13;
-  while(z>3&&((mercX(maxLng,z)-mercX(minLng,z))>W-2*PAD||(mercY(minLat,z)-mercY(maxLat,z))>H-2*PAD)) z--;
-  const cx=(mercX(minLng,z)+mercX(maxLng,z))/2, cy=(mercY(minLat,z)+mercY(maxLat,z))/2;
-  const cLat=mercLat(cy,z), cLng=mercLng(cx,z);
+  let z=maxZ;
+  while(z>4&&((mercX(maxLng,z)-mercX(minLng,z))>BTL_FRAME.W-2*BTL_FRAME.PAD||(mercY(minLat,z)-mercY(maxLat,z))>BTL_FRAME.H-2*BTL_FRAME.PAD)) z--;
+  return {z,cx:(mercX(minLng,z)+mercX(maxLng,z))/2,cy:(mercY(minLat,z)+mercY(maxLat,z))/2};
+}
+function btlMarkerRadius(n,detail){ return detail?(n>40?28:32):(n>150?21:n>60?25:29); }
+// Eine Karte: Google-Hintergrund (über betreuung-map) + nummerierte
+// Markierungen; ohne Google ruhiger Hintergrund mit Orientierungsorten.
+async function btlRenderOneMap(data,focus,allPts,maxZ,detail){
+  const {W,H,TW,TH}=BTL_FRAME, SC=2;
+  const {z,cx,cy}=btlFitZoom(focus,maxZ);
   const canvas=document.createElement("canvas"); canvas.width=W*SC; canvas.height=H*SC;
   const g=canvas.getContext("2d");
   const toPx=(lat,lng)=>[(mercX(lng,z)-cx)*SC+W*SC/2,(mercY(lat,z)-cy)*SC+H*SC/2];
-  let google=false, googleErr=null;
+  let google=false;
   try{
-    // Einmal wiederholen: Google lehnt nach Schlüsseländerungen vereinzelt kurz ab.
-    let r;
-    try{ r=await betreuungMapCall({action:"staticmap",lat:cLat,lng:cLng,zoom:z,width:W,height:H}); }
-    catch(e1){ await new Promise(res=>setTimeout(res,1200)); r=await betreuungMapCall({action:"staticmap",lat:cLat,lng:cLng,zoom:z,width:W,height:H}); }
-    const im=new Image();
-    await new Promise((res,rej)=>{ im.onload=res; im.onerror=rej; im.src="data:"+(r.contentType||"image/png")+";base64,"+r.png; });
-    g.drawImage(im,0,0,W*SC,H*SC); google=true;
-  }catch(e){ googleErr=e; }
+    const tiles=[];
+    for(let ty=0;ty<H/TH;ty++) for(let tx=0;tx<W/TW;tx++){
+      const wx=cx-W/2+TW/2+tx*TW, wy=cy-H/2+TH/2+ty*TH;
+      tiles.push({tx,ty,lat:mercLat(wy,z),lng:mercLng(wx,z)});
+    }
+    const imgs=await Promise.all(tiles.map(async t=>{
+      const req={action:"staticmap",lat:t.lat,lng:t.lng,zoom:z,width:TW,height:TH};
+      let r;
+      try{ r=await betreuungMapCall(req); }
+      catch(e1){ await new Promise(res=>setTimeout(res,1200)); r=await betreuungMapCall(req); }
+      const im=new Image();
+      await new Promise((res,rej)=>{ im.onload=res; im.onerror=rej; im.src="data:"+(r.contentType||"image/png")+";base64,"+r.png; });
+      return im;
+    }));
+    tiles.forEach((t,i)=>g.drawImage(imgs[i],t.tx*TW*SC,t.ty*TH*SC,TW*SC,TH*SC));
+    google=true;
+  }catch(e){}
   if(!google){
     g.fillStyle="#EEF4F8"; g.fillRect(0,0,W*SC,H*SC);
     g.strokeStyle="#DCE7EE"; g.lineWidth=1;
-    for(let x=0;x<W*SC;x+=80){ g.beginPath(); g.moveTo(x,0); g.lineTo(x,H*SC); g.stroke(); }
-    for(let y=0;y<H*SC;y+=80){ g.beginPath(); g.moveTo(0,y); g.lineTo(W*SC,y); g.stroke(); }
-    g.font="600 20px Arial"; g.fillStyle="#5D7284";
+    for(let x=0;x<W*SC;x+=160){ g.beginPath(); g.moveTo(x,0); g.lineTo(x,H*SC); g.stroke(); }
+    for(let y=0;y<H*SC;y+=160){ g.beginPath(); g.moveTo(0,y); g.lineTo(W*SC,y); g.stroke(); }
+    g.font="600 34px Arial"; g.fillStyle="#5D7284"; g.textAlign="left"; g.textBaseline="alphabetic";
     for(const [n,la,ln] of BETREUUNG_REF_CITIES){
       const [x,y]=toPx(la,ln); if(x<0||y<0||x>W*SC||y>H*SC) continue;
-      g.beginPath(); g.arc(x,y,5,0,2*Math.PI); g.fill();
-      g.fillText(n,x+9,y-7);
+      g.beginPath(); g.arc(x,y,8,0,2*Math.PI); g.fill(); g.fillText(n,x+14,y-12);
     }
   }
-  const r0=pts.length>120?11:pts.length>60?13:15;
+  // Alle Händler im Ausschnitt zeichnen (bei Detailkarten auch die
+  // Nachbarn außerhalb des Clusters), niedrige Nummern zuletzt = obenauf.
+  const vis=allPts.map(p=>({p,xy:toPx(p.geo.lat,p.geo.lng)})).filter(o=>o.xy[0]>-30&&o.xy[1]>-30&&o.xy[0]<W*SC+30&&o.xy[1]<H*SC+30);
+  const r0=btlMarkerRadius(vis.length,detail);
   g.textAlign="center"; g.textBaseline="middle";
-  for(const p of [...pts].reverse()){
-    const [x,y]=toPx(p.geo.lat,p.geo.lng);
-    const lbl=String(p.no), rad=lbl.length>2?r0+4:r0;
-    g.beginPath(); g.arc(x,y,rad,0,2*Math.PI);
-    g.fillStyle=data.all?data.color[p.emp]:"#009FE3"; g.fill();
-    g.lineWidth=3; g.strokeStyle="#fff"; g.stroke();
-    g.fillStyle="#fff"; g.font=`800 ${lbl.length>2?r0-1:r0+1}px Arial`;
+  for(const {p,xy:[x,y]} of [...vis].sort((a,b)=>b.p.no-a.p.no)){
+    const lbl=String(p.no), w=lbl.length>2?r0*0.75:0;
+    g.save(); g.shadowColor="rgba(6,42,63,.35)"; g.shadowBlur=7; g.shadowOffsetY=2;
+    g.beginPath();
+    if(w){ g.moveTo(x-w,y-r0); g.lineTo(x+w,y-r0); g.arc(x+w,y,r0,-Math.PI/2,Math.PI/2); g.lineTo(x-w,y+r0); g.arc(x-w,y,r0,Math.PI/2,Math.PI*1.5); }
+    else g.arc(x,y,r0,0,2*Math.PI);
+    g.closePath();
+    g.fillStyle=data.all?data.color[p.emp]:"#009FE3"; g.fill(); g.restore();
+    g.lineWidth=4; g.strokeStyle="#fff"; g.stroke();
+    g.fillStyle="#fff"; g.font=`800 ${Math.round(r0*1.05)}px Arial`;
     g.fillText(lbl,x,y+1);
   }
-  return {img:canvas.toDataURL("image/png"),missing:data.list.length-pts.length,google,googleErr:googleErr&&(googleErr.code||googleErr.message)};
+  // Überlagerung messen (für die Entscheidung über Detailkarten).
+  let crowded=0;
+  for(let i=0;i<vis.length;i++) for(let j=i+1;j<vis.length;j++){
+    const dx=vis[i].xy[0]-vis[j].xy[0], dy=vis[i].xy[1]-vis[j].xy[1];
+    if(dx*dx+dy*dy<(r0*1.6)*(r0*1.6)){ crowded++; break; }
+  }
+  // JPEG statt PNG: 2560x1488 px als PNG wären mehrere MB je Karte.
+  return {img:canvas.toDataURL("image/jpeg",0.88),google,zoom:z,crowded,count:focus.length};
+}
+function btlNearestCity(pts){
+  const la=pts.reduce((t,p)=>t+p.geo.lat,0)/pts.length, ln=pts.reduce((t,p)=>t+p.geo.lng,0)/pts.length;
+  let best=null,bd=Infinity;
+  for(const [n,cla,cln] of BETREUUNG_REF_CITIES){ const d=Math.hypot(la-cla,(ln-cln)*Math.cos(la*Math.PI/180)); if(d<bd){ bd=d; best=n; } }
+  return bd<0.45?best:null; // ~50 km
+}
+// Dichte Gebiete für Detailkarten: wiederholt das Fenster (Kartenrahmen bei
+// Zoom zd) mit den meisten noch nicht zugeordneten Händlern wählen.
+function btlClusters(pts,zd){
+  const halfW=(BTL_FRAME.W/2-BTL_FRAME.PAD), halfH=(BTL_FRAME.H/2-BTL_FRAME.PAD);
+  let rest=pts.map(p=>({p,x:mercX(p.geo.lng,zd),y:mercY(p.geo.lat,zd)}));
+  const out=[];
+  while(rest.length&&out.length<6){
+    let best=null;
+    for(const a of rest){
+      const members=rest.filter(b=>Math.abs(b.x-a.x)<=halfW&&Math.abs(b.y-a.y)<=halfH);
+      if(!best||members.length>best.length) best=members;
+    }
+    if(!best||best.length<5) break;
+    out.push(best.map(m=>m.p));
+    const ids=new Set(best);
+    rest=rest.filter(m=>!ids.has(m));
+  }
+  return out;
+}
+async function betreuungRenderMap(data){
+  const withGeo=data.list.filter(x=>x.geo);
+  const B=BTL_AT_BOUNDS;
+  const pts=withGeo.filter(x=>x.geo.lat>=B.minLat&&x.geo.lat<=B.maxLat&&x.geo.lng>=B.minLng&&x.geo.lng<=B.maxLng);
+  const info={maps:[],missing:data.list.length-withGeo.length,outside:withGeo.length-pts.length,google:false};
+  if(!pts.length) return info;
+  const ov=await btlRenderOneMap(data,pts,pts,12,false);
+  info.google=ov.google;
+  info.maps.push({title:"Übersicht",sub:pts.length+" Händler",img:ov.img});
+  if(data.o.mapDetail&&pts.length>=8&&ov.crowded>=Math.max(3,pts.length*0.08)){
+    const zd=Math.min(14,ov.zoom+2);
+    const clusters=btlClusters(pts,zd);
+    let k=0;
+    for(const cl of clusters){
+      k++;
+      const m=await btlRenderOneMap(data,cl,pts,15,true);
+      const city=btlNearestCity(cl);
+      const nos=cl.map(p=>p.no).sort((a,b)=>a-b);
+      info.maps.push({title:"Detail "+k+(city?": Raum "+city:""),sub:cl.length+" Händler · Nr. "+btlNoRanges(nos),img:m.img});
+    }
+  }
+  return info;
+}
+// [1,2,3,7,9,10] -> "1–3, 7, 9–10"
+function btlNoRanges(nos){
+  const out=[]; let a=null,b=null;
+  for(const n of nos){ if(a==null){ a=b=n; } else if(n===b+1){ b=n; } else { out.push(a===b?String(a):a+"–"+b); a=b=n; } }
+  if(a!=null) out.push(a===b?String(a):a+"–"+b);
+  return out.length>8?out.slice(0,8).join(", ")+" …":out.join(", ");
 }
 function betreuungPct(v){ return v!=null?(v*100).toFixed(1).replace(".",",")+" %":"–"; }
 function betreuungDgTxt(a,t){ return a?((a==="rot"?"🔴":a==="gelb"?"🟡":"🟢")+(t?" "+DG_TREND_ARROW[t]:"")):"–"; }
@@ -16712,6 +16810,7 @@ function betreuungListHtml(data,mapInfo){
   if(o.dg) notes.push("DG-Ampel aus Vertraulichkeitsgründen nur als Ampel mit Tendenz zum Vorjahr (▲/▼/→).");
   if(o.storno) notes.push(`Storno-AKP = AKP über Schwelle (Widerruf > ${AKP_STORNO_THRESHOLDS.widerruf*100} %, Erstprämie > ${AKP_STORNO_THRESHOLDS.erstpraemie*100} %, Wegfall > ${AKP_STORNO_THRESHOLDS.wegfall*100} %), rot markiert.`);
   if(mapInfo&&mapInfo.missing) notes.push(`${mapInfo.missing} Händler ohne Standort sind nicht auf der Karte eingezeichnet.`);
+  if(mapInfo&&mapInfo.outside) notes.push(`${mapInfo.outside} Standort(e) außerhalb Österreichs (vermutlich fehlerhafte Adresse) sind nicht eingezeichnet.`);
   return `${betreuungHeaderHtml(data)}
     <div class="pdf-block" style="display:flex;gap:10px;margin-bottom:16px">
       ${kpi("Fachhändler",fmt(list.length))}
@@ -16724,12 +16823,19 @@ function betreuungListHtml(data,mapInfo){
     <div class="pdf-block" style="font-size:9.5px;color:#5D7284;margin-top:12px;line-height:1.45">${notes.map(escapeHtml).join("<br>")}</div>`;
 }
 function betreuungMapPageHtml(data,mapInfo){
-  const legend=data.all?`<div style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:11px">${data.emps.map(e=>`<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${data.color[e]};margin-right:5px;vertical-align:-1px"></span>${escapeHtml(e)}</span>`).join("")}</div>`:"";
-  const note=mapInfo.google?"Kartendaten © Google":"Hintergrundkarte nicht verfügbar (Google „Maps Static API“ im Google-Projekt nicht aktiviert) – Standorte mit Orientierungsorten.";
-  return `${betreuungHeaderHtml(data,"Karte")}
-    ${mapInfo.img?`<div class="pdf-block"><img src="${mapInfo.img}" style="width:760px;max-width:100%;display:block;margin:0 auto;border:1px solid #DCE7EE;border-radius:8px">${legend}
-      <div style="font-size:9.5px;color:#5D7284;margin-top:6px">Nummern = laufende Nummer in der Liste auf den folgenden Seiten. ${escapeHtml(note)}${mapInfo.missing?` · ${mapInfo.missing} Händler ohne Standort.`:""}</div></div>`
-    :`<div class="pdf-block" style="color:#5D7284">Für die ausgewählten Händler sind keine Standorte vorhanden.</div>`}`;
+  const legend=data.all?`<div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:11px">${data.emps.map(e=>`<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${data.color[e]};margin-right:5px;vertical-align:-1px"></span>${escapeHtml(e)}</span>`).join("")}</div>`:"";
+  const note=(mapInfo.google?"Kartendaten © Google. ":"Hintergrundkarte nicht verfügbar – Standorte mit Orientierungsorten. ")
+    +"Nummern = laufende Nummer in der Liste."
+    +(mapInfo.missing?` ${mapInfo.missing} Händler ohne Standort.`:"")
+    +(mapInfo.outside?` ${mapInfo.outside} Standort(e) außerhalb Österreichs nicht eingezeichnet.`:"");
+  if(!mapInfo.maps.length) return `<div class="pdf-block">${betreuungHeaderHtml(data,"Karte")}<div style="color:#5D7284">Für die ausgewählten Händler sind keine Standorte vorhanden.</div></div>`;
+  return mapInfo.maps.map(m=>`<div class="pdf-block" style="padding-bottom:6px">
+      ${betreuungHeaderHtml(data,"Karte · "+m.title).replace('class="pdf-block" ','')}
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin:-4px 0 6px;font-size:11.5px"><b style="color:#062A3F">${escapeHtml(m.title)}</b><span style="color:#5D7284">${escapeHtml(m.sub)}</span></div>
+      <img src="${m.img}" style="width:1010px;max-width:100%;display:block;margin:0 auto;border:1px solid #DCE7EE;border-radius:8px">
+      ${legend}
+      <div style="font-size:9.5px;color:#5D7284;margin-top:4px">${escapeHtml(note)}</div>
+    </div>`).join("");
 }
 let betreuungBusy=false;
 async function betreuungPrepare(){
@@ -16754,10 +16860,10 @@ async function exportBetreuungPdf(){
     const {jsPDF}=window.jspdf;
     const pdf=new jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
     let first=true;
-    if(mapInfo){ const mb=mk(betreuungMapPageHtml(data,mapInfo)); await new Promise(r=>setTimeout(r,60)); await appendBoxPagesToPdf(pdf,mb,false,"a4","landscape"); first=false; }
+    if(mapInfo){ const mb=mk(betreuungMapPageHtml(data,mapInfo)); await new Promise(r=>setTimeout(r,60)); await appendBoxPagesToPdf(pdf,mb,false,"a4","landscape",0.85); first=false; }
     const lb=mk(betreuungListHtml(data,mapInfo));
     await new Promise(r=>setTimeout(r,30));
-    await appendBoxPagesToPdf(pdf,lb,!first,"a4","landscape");
+    await appendBoxPagesToPdf(pdf,lb,!first,"a4","landscape",data.list.length>150?0.72:0.85);
     await finalizePdf(pdf,betreuungFilename(data,"pdf"));
   }catch(e){
     console.error("exportBetreuungPdf failed:",e);
@@ -16810,7 +16916,7 @@ function betreuungExcelModel(data,mapInfo){
   if(data.q3All!=null) kpis.push({label:"3-für-2-Quote (gewichtet)",value:data.q3All,f:"pct"});
   return {typLabel:"Betreuungsliste",titleVal:data.title,periodTxt:"01.01."+data.year+" – "+fmtDate(data.stichtag),created:fmtNowDateTime(),kpis,sheets,
     note:"LJ = laufendes Jahr bis Stichtag; VJ gleicher Zeitraum = Vorjahr bis zum selben Stichtag (laufender Monat ggf. anteilig). 3-für-2-Quote = aktueller Wert des laufenden Jahres."+(o.dg?" DG-Ampel nur als Ampel mit Tendenz (vertraulich).":"")+(mapInfo&&mapInfo.missing?" "+mapInfo.missing+" Händler ohne Standort nicht auf der Karte.":""),
-    mapImage:mapInfo&&mapInfo.img?mapInfo.img:null,
+    mapImages:mapInfo?mapInfo.maps.map(m=>({title:m.title,img:m.img})):[],
     filename:betreuungFilename(data,"xlsx")};
 }
 async function exportBetreuungExcel(){
