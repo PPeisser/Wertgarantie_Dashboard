@@ -549,10 +549,10 @@ td .betr{font-size:11px;color:var(--muted)}
    entstünde derselbe Bug eine Ebene tiefer. */
 #akpModal,#akpContactModal{z-index:65}
 #betreuungModal{z-index:60}
-.akqov-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
-.akqov-tbl th{text-align:left;font-size:10.5px;font-weight:800;color:var(--muted);padding:6px 8px;border-bottom:2px solid var(--line);white-space:nowrap}
+.akqov-tbl{width:100%;border-collapse:collapse;font-size:12px}
+.akqov-tbl th{text-align:left;font-size:10px;font-weight:800;color:var(--muted);padding:6px 6px;border-bottom:2px solid var(--line)}
 .akqov-tbl th.r,.akqov-tbl td.r{text-align:right}
-.akqov-tbl td{padding:7px 8px;border-bottom:1px solid #ECF2F6;vertical-align:top;font-weight:600}
+.akqov-tbl td{padding:7px 6px;border-bottom:1px solid #ECF2F6;vertical-align:top;font-weight:600}
 .akqov-tbl td:first-child{color:var(--wg-blue);font-weight:900;text-align:center}
 .btl-opts{display:flex;flex-direction:column;gap:7px;background:var(--panel-2,#F3F7FA);border-radius:10px;padding:10px 12px}
 .btl-opts label{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;cursor:pointer}
@@ -1689,7 +1689,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
 <!-- Akquisestaffeln Gesamtauflistung PopUp -->
 <!-- Akquiseübersicht (Nutzervorgabe 14.12.2026), Header-Button -->
 <div class="modal-bg hidden" id="akqOverviewModal">
-  <div class="modal wide" style="max-width:1180px">
+  <div class="modal wide" style="max-width:1320px">
     <div style="display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-bottom:6px">
       <h3 style="margin:0">🎯 Akquiseübersicht</h3>
       <span style="display:flex;gap:8px;flex-wrap:wrap">
@@ -17068,7 +17068,13 @@ function akqOverviewRows(){
       else if(mo[prevYm]!=null) added=Math.round((Number(mo[standYm])-Number(mo[prevYm]))*10)/10;
     }
     const next=akqNextStaffelInfo(rec);
-    rows.push({nr,name:(fh&&fh.name)||rec.name||(rc&&rc.name)||nr,ort:(fh&&fh.ort)||(rc&&rc.ort)||"",emp:emp||rec.gl||"",
+    // Nutzervorgabe 14.12.2026: Verträge im laufenden Monat + PO-Quote zum
+    // Nachrechnen - aus der Tageseinspielung (state.latest.fh), sonst aus der
+    // Monatshistorie (Tageswerte/prod_monthly) des laufenden Monats.
+    const curYm=akqOverviewCurYm();
+    const monat=fh&&fh.monat!=null?Number(fh.monat):((mergedMonthlyFromDaily(state.dailyFH&&state.dailyFH[nr],fhContactsBulkIndex&&fhContactsBulkIndex[nr])[curYm])??null);
+    const po=fh&&fh.poQuote!=null?Number(fh.poQuote):null;
+    rows.push({nr,name:(fh&&fh.name)||rec.name||(rc&&rc.name)||nr,ort:(fh&&fh.ort)||(rc&&rc.ort)||"",emp:emp||rec.gl||"",monat,po,
       ansprechpartner:c.ansprechpartner||"",telefon:c.telefon||"",
       punkte:rec.punkte!=null?Number(rec.punkte):null,added,reached:staffeln.filter(Boolean).length,next});
   }
@@ -17080,6 +17086,9 @@ function akqOverviewRows(){
   rows.forEach((r,i)=>r.no=i+1);
   return {rows,standYm,prevYm};
 }
+function akqOverviewCurYm(){ const s=state.latest; const y=s&&s.jahr?+s.jahr:new Date().getFullYear(), m=s&&s.monat?+s.monat:new Date().getMonth()+1; return y+"-"+String(m).padStart(2,"0"); }
+// "12/2026" für den laufenden Auswertungsmonat
+function akqOverviewCurLabel(){ const ym=akqOverviewCurYm(); return String(+ym.slice(5,7))+"/"+ym.slice(0,4); }
 function akqYmLabel(ym){ return ym?MONATE[+ym.slice(5,7)-1]+" "+ym.slice(0,4):akqStaffelnStandLabel(); }
 async function openAkqOverviewModal(){
   if(!akqOverviewVisible()){ toast("Die Akquiseübersicht ist aktuell nicht freigeschaltet."); return; }
@@ -17109,7 +17118,7 @@ function akqOverviewTableHtml(d,forPdf){
   const th=forPdf?"padding:7px 8px;font-size:10px;font-weight:800;color:#fff;background:#062A3F;text-align:right;text-transform:uppercase;letter-spacing:.3px":"";
   const td=forPdf?"padding:6px 8px;font-size:11.5px;border-bottom:1px solid #E4EDF3;text-align:right;vertical-align:top":"";
   const L=forPdf?";text-align:left":"";
-  const head=`<tr><th style="${th};text-align:center">Nr</th><th style="${th}${L}">Fachhändler</th><th style="${th}${L}">Mitarbeiter</th><th style="${th}${L}">Ansprechpartner</th><th style="${th}${L}">Telefon</th><th class="r" style="${th}">Punkte gesamt</th><th class="r" style="${th}">+ ${escapeHtml(akqYmLabel(d.standYm).split(" ")[0])}</th><th class="r" style="${th}">Nächste Staffel</th><th class="r" style="${th}">Fehlend</th></tr>`;
+  const head=`<tr><th style="${th};text-align:center">Nr</th><th style="${th}${L}">Fachhändler</th><th style="${th}${L}">Mitarbeiter</th><th style="${th}${L}">Ansprechpartner</th><th style="${th}${L}">Telefon</th><th class="r" style="${th}">Verträge ${akqOverviewCurLabel()}</th><th class="r" style="${th}">PO-Quote</th><th class="r" style="${th}">Punkte gesamt</th><th class="r" style="${th}">+ ${escapeHtml(akqYmLabel(d.standYm).split(" ")[0])}</th><th class="r" style="${th}">Nächste Staffel</th><th class="r" style="${th}">Fehlend</th></tr>`;
   const body=d.rows.map((r,i)=>{
     const bg=forPdf&&i%2?"background:#FAFCFD;":"";
     const nextTxt=r.next?`Staffel ${r.next.nextIdx+1} (${r.next.threshold})`:"alle 7 erreicht 🏆";
@@ -17123,6 +17132,8 @@ function akqOverviewTableHtml(d,forPdf){
       <td style="${td}${L}" data-label="Mitarbeiter">${escapeHtml(r.emp||"–")}</td>
       <td style="${td}${L};white-space:normal" data-label="Ansprechpartner">${escapeHtml(r.ansprechpartner||"–")}</td>
       <td style="${td}${L};white-space:nowrap" data-label="Telefon">${r.telefon?(forPdf?escapeHtml(r.telefon):`<a href="tel:${escapeHtml(r.telefon.replace(/[^\d+]/g,""))}">${escapeHtml(r.telefon)}</a>`):"–"}</td>
+      <td class="r" style="${td}" data-label="Verträge ${akqOverviewCurLabel()}">${r.monat!=null?fmt(r.monat):"–"}</td>
+      <td class="r" style="${td}" data-label="PO-Quote">${r.po!=null?(r.po*100).toFixed(1).replace(".",",")+" %":"–"}</td>
       <td class="r" style="${td};font-weight:800" data-label="Punkte gesamt">${r.punkte!=null?fmtPkt(r.punkte):"–"}</td>
       <td class="r" style="${td}${r.added>0?";color:#12A150;font-weight:800":""}" data-label="+ Vormonat">${add}</td>
       <td class="r" style="${td};white-space:nowrap" data-label="Nächste Staffel">${nextTxt}</td>
@@ -17155,7 +17166,7 @@ async function exportAkqOverviewPdf(){
         <div style="font-size:10.5px;color:#5D7284;text-align:right">Wertgarantie Performance Dashboard<br>Erstellt am: ${fmtNowDateTime()}</div>
       </div>
       ${akqOverviewTableHtml(d,true)}
-      <div class="pdf-block" style="font-size:9.5px;color:#5D7284;margin-top:12px;line-height:1.45">Staffeln: ${AKQ_STAFFEL_THRESHOLDS.map((t,i)=>"Staffel "+(i+1)+" = "+t).join(" · ")} Punkte (Jahrespunktekonto, Rücksetzung am 1.1.). „+“ = im letzten Monat hinzugefügte Punkte${d.prevYm?" ("+escapeHtml(akqYmLabel(d.standYm))+" ggü. "+escapeHtml(akqYmLabel(d.prevYm))+")":""}; „–“ = kein Vormonatsstand vorhanden. Grün = höchstens 10 Punkte bis zur nächsten Staffel.</div>`;
+      <div class="pdf-block" style="font-size:9.5px;color:#5D7284;margin-top:12px;line-height:1.45">Staffeln: ${AKQ_STAFFEL_THRESHOLDS.map((t,i)=>"Staffel "+(i+1)+" = "+t).join(" · ")} Punkte (Jahrespunktekonto, Rücksetzung am 1.1.). „+“ = im letzten Monat hinzugefügte Punkte${d.prevYm?" ("+escapeHtml(akqYmLabel(d.standYm))+" ggü. "+escapeHtml(akqYmLabel(d.prevYm))+")":""}; „–“ = kein Vormonatsstand vorhanden. Grün = höchstens 10 Punkte bis zur nächsten Staffel. Verträge ${akqOverviewCurLabel()} = Produktion im laufenden Monat bis ${state.latest&&state.latest.vortag?fmtDate(state.latest.vortag):"zur letzten Einspielung"}, PO-Quote = Wert des laufenden Jahres laut Tageseinspielung.</div>`;
     document.body.appendChild(box);
     await new Promise(r=>setTimeout(r,30));
     const {jsPDF}=window.jspdf;
@@ -17179,8 +17190,9 @@ async function exportAkqOverviewExcel(){
       kpis:[{label:"Anzahl Akquisehändler",value:d.rows.length,f:"int",strong:true},{label:"Punkte gesamt",value:d.rows.reduce((t,r)=>t+(r.punkte||0),0),f:"dec"},{label:"Im letzten Monat hinzugefügt",value:d.rows.reduce((t,r)=>t+(r.added>0?r.added:0),0),f:"dec"}],
       sheets:[{name:"Akquiseübersicht",heading:"Akquisehändler – sortiert nach fehlenden Punkten bis zur nächsten Staffel",
         columns:[{h:"Nr",w:6,f:"int"},{h:"FH-Nr.",w:10,f:"text"},{h:"Fachhändler",w:36,f:"text"},{h:"Ort",w:18,f:"text"},{h:"Mitarbeiter",w:22,f:"text"},{h:"Ansprechpartner",w:24,f:"text"},{h:"Telefon",w:18,f:"text"},
+          {h:"Verträge "+akqOverviewCurLabel(),w:12,f:"int"},{h:"PO-Quote (LJ)",w:12,f:"pct"},
           {h:"Punkte gesamt",w:13,f:"dec"},{h:"Im letzten Monat hinzugefügt",w:15,f:"dec"},{h:"Erreichte Staffeln",w:11,f:"int"},{h:"Nächste Staffel",w:11,f:"text",a:"center"},{h:"Schwelle",w:10,f:"int"},{h:"Fehlende Punkte",w:12,f:"dec"}],
-        rows:d.rows.map(r=>[r.no,r.nr,r.name,r.ort,r.emp,r.ansprechpartner,r.telefon,r.punkte,r.added,r.reached,r.next?"Staffel "+(r.next.nextIdx+1):"alle erreicht",r.next?r.next.threshold:null,r.next?r.next.missing:null])}],
+        rows:d.rows.map(r=>[r.no,r.nr,r.name,r.ort,r.emp,r.ansprechpartner,r.telefon,r.monat,r.po,r.punkte,r.added,r.reached,r.next?"Staffel "+(r.next.nextIdx+1):"alle erreicht",r.next?r.next.threshold:null,r.next?r.next.missing:null])}],
       note:"Staffeln: "+AKQ_STAFFEL_THRESHOLDS.map((t,i)=>(i+1)+" = "+t).join(", ")+" Punkte (Jahrespunktekonto). „Im letzten Monat hinzugefügt“ = Stand "+akqYmLabel(d.standYm)+(d.prevYm?" ggü. "+akqYmLabel(d.prevYm):"")+"; leer = kein Vormonatsstand.",
       filename:"Akquiseuebersicht_"+asciiFilenamePart(akqOverviewTitle())+"_"+iso(new Date())+".xlsx"};
     let blob;
