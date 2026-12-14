@@ -16565,7 +16565,10 @@ async function betreuungRenderMap(data){
   const toPx=(lat,lng)=>[(mercX(lng,z)-cx)*SC+W*SC/2,(mercY(lat,z)-cy)*SC+H*SC/2];
   let google=false, googleErr=null;
   try{
-    const r=await betreuungMapCall({action:"staticmap",lat:cLat,lng:cLng,zoom:z,width:W,height:H});
+    // Einmal wiederholen: Google lehnt nach Schlüsseländerungen vereinzelt kurz ab.
+    let r;
+    try{ r=await betreuungMapCall({action:"staticmap",lat:cLat,lng:cLng,zoom:z,width:W,height:H}); }
+    catch(e1){ await new Promise(res=>setTimeout(res,1200)); r=await betreuungMapCall({action:"staticmap",lat:cLat,lng:cLng,zoom:z,width:W,height:H}); }
     const im=new Image();
     await new Promise((res,rej)=>{ im.onload=res; im.onerror=rej; im.src="data:"+(r.contentType||"image/png")+";base64,"+r.png; });
     g.drawImage(im,0,0,W*SC,H*SC); google=true;
