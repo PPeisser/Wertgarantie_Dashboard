@@ -549,15 +549,17 @@ td .betr{font-size:11px;color:var(--muted)}
    entstünde derselbe Bug eine Ebene tiefer. */
 #akpModal,#akpContactModal{z-index:65}
 #betreuungModal{z-index:60}
-.akqov-tbl{width:100%;border-collapse:collapse;font-size:12px}
-.akqov-tbl th{text-align:left;font-size:10px;font-weight:800;color:var(--muted);padding:6px 6px;border-bottom:2px solid var(--line)}
+.akqov-tbl{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}
+.akqov-tbl th{text-align:left;font-size:10px;font-weight:800;color:var(--muted);padding:6px 6px;border-bottom:2px solid var(--line);white-space:normal;vertical-align:bottom}
+.akqov-tbl .hname{white-space:normal;overflow:visible;text-overflow:clip;max-width:none;text-align:left}
 .akqov-tbl th.r,.akqov-tbl td.r{text-align:right}
-.akqov-tbl td{padding:7px 6px;border-bottom:1px solid #ECF2F6;vertical-align:top;font-weight:600}
+.akqov-tbl td{overflow-wrap:anywhere;white-space:normal;padding:7px 6px;border-bottom:1px solid #ECF2F6;vertical-align:top;font-weight:600}
 .akqov-tbl td:first-child{color:var(--wg-blue);font-weight:900;text-align:center}
 .btl-opts{display:flex;flex-direction:column;gap:7px;background:var(--panel-2,#F3F7FA);border-radius:10px;padding:10px 12px}
 .btl-opts label{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;cursor:pointer}
 .btl-opts input[type=checkbox]{width:17px!important;height:17px;flex-shrink:0;margin:0}
 .btl-opts label.hidden{display:none}
+.btl-emps{max-height:220px;overflow:auto;gap:6px}
 /* pdfTargetModal/pdfSendModal/fhPdfChoiceModal sind die "Drucken oder
    Versenden"-Auswahldialoge (siehe openPdfTargetChoice()) - diese werden u.a.
    AUS #fhModal heraus geöffnet (⬇ Datenblatt als PDF), während #fhModal dabei
@@ -1893,9 +1895,10 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
       <button class="btn btn-ghost" id="betreuungClose" style="padding:7px 12px">✕</button>
     </div>
     <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
-      <label style="font-weight:700;font-size:13.5px">Betreuer
-        <select id="btlBetreuer" style="width:100%;margin-top:5px;border:2px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:14px;font-weight:600;background:#fff;color:var(--ink)"></select>
-      </label>
+      <div>
+        <div style="font-weight:700;font-size:13.5px;margin-bottom:5px">Betreuer <span style="font-weight:600;color:var(--muted);font-size:12px">(einen, mehrere oder alle ankreuzen)</span></div>
+        <div class="btl-opts btl-emps" id="btlBetreuerList"></div>
+      </div>
       <label style="font-weight:700;font-size:13.5px">Sortierung
         <select id="btlSort" style="width:100%;margin-top:5px;border:2px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:14px;font-weight:600;background:#fff;color:var(--ink)">
           <option value="prod">Nach Produktion (LJ)</option>
@@ -16470,10 +16473,18 @@ const BETREUUNG_COLORS=["#009FE3","#E0234E","#12A150","#F59E0B","#7C3AED","#0B5A
 const BETREUUNG_REF_CITIES=[["Wien",48.2082,16.3738],["Graz",47.0707,15.4395],["Linz",48.3069,14.2858],["Salzburg",47.8095,13.055],["Innsbruck",47.2692,11.4041],["Klagenfurt",46.6249,14.3050],["St. Pölten",48.2047,15.6256],["Bregenz",47.5031,9.7471],["Eisenstadt",47.8456,16.5233],["Villach",46.6111,13.8558],["Wels",48.1575,14.0289],["Wr. Neustadt",47.8150,16.2444],["Leoben",47.3765,15.0914],["Lienz",46.8289,12.7693],["Feldkirch",47.2397,9.5980]];
 function openBetreuungModal(){
   if(!betreuungslisteEnabled){ toast("Die Betreuungsliste ist aktuell nicht aktiviert."); return; }
-  const sel=$("btlBetreuer");
+  // Nutzervorgabe 14.12.2026: Betreuer zum Ankreuzen - alle, einzeln oder
+  // beliebige Kombination. Vorauswahl: man selbst (falls Betreuer), sonst alle.
   const emps=[...EMPLOYEES].sort((a,b)=>a.localeCompare(b,"de"));
-  sel.innerHTML=`<option value="__alle__">Alle Betreuer</option>`+emps.map(e=>`<option value="${escapeHtml(e)}">${escapeHtml(e)}</option>`).join("");
-  sel.value=EMPLOYEES.includes(myName)?myName:"__alle__";
+  const chk="width:17px;height:17px;flex-shrink:0;margin:0";
+  const pre=EMPLOYEES.includes(myName)?[myName]:emps;
+  const box=$("btlBetreuerList");
+  box.innerHTML=`<label style="border-bottom:1px solid var(--line);padding-bottom:6px"><input type="checkbox" id="btlEmpAll" style="${chk}"> Alle Betreuer</label>`+
+    emps.map(e=>`<label><input type="checkbox" class="btl-emp" value="${escapeHtml(e)}" style="${chk}"${pre.includes(e)?" checked":""}> ${escapeHtml(e)}</label>`).join("");
+  const sync=()=>{ const all=[...box.querySelectorAll(".btl-emp")]; const n=all.filter(c=>c.checked).length; $("btlEmpAll").checked=n===all.length; $("btlEmpAll").indeterminate=n>0&&n<all.length; };
+  $("btlEmpAll").onchange=()=>{ box.querySelectorAll(".btl-emp").forEach(c=>c.checked=$("btlEmpAll").checked); sync(); };
+  box.querySelectorAll(".btl-emp").forEach(c=>c.onchange=sync);
+  sync();
   $("btlDgRow").classList.toggle("hidden",!deckungsgradEnabled);
   $("btlStornoRow").classList.toggle("hidden",!stornoquotenEnabled);
   if(!deckungsgradEnabled) $("btlDg").checked=false;
@@ -16483,7 +16494,7 @@ function openBetreuungModal(){
 }
 function betreuungOptions(){
   return {
-    betreuer:$("btlBetreuer").value,
+    betreuer:[...document.querySelectorAll("#btlBetreuerList .btl-emp:checked")].map(c=>c.value),
     sort:$("btlSort").value,
     hideEmpty:$("btlHideEmpty").checked,
     akp:$("btlAkp").checked,
@@ -16520,12 +16531,15 @@ async function betreuungBuildData(o){
   const s=state.latest||{};
   const year=+(s.jahr||new Date().getFullYear());
   const stichtag=s.vortag||iso(new Date());
-  const all=o.betreuer==="__alle__";
+  const sel=new Set(o.betreuer||[]);
+  // "all" = mehrere Betreuer in der Liste (Spalte Betreuer, Farben je Betreuer)
+  const all=sel.size!==1;
+  const everyone=EMPLOYEES.every(e=>sel.has(e));
   const list=[];
   for(const r of fhAllKnownList()){
     const emp=fhEmpFor(r.nr)||r.emp||null;
     if(!emp||!EMPLOYEES.includes(emp)) continue;
-    if(!all&&emp!==o.betreuer) continue;
+    if(!sel.has(emp)) continue;
     const rec=fhContactsAllIndex&&fhContactsAllIndex[r.nr];
     if(rec&&rec.gesperrt_am) continue;
     const f=s.fh&&s.fh[r.nr];
@@ -16593,7 +16607,9 @@ async function betreuungBuildData(o){
   const sumVj=vjKnown.length?vjKnown.reduce((t,x)=>t+x.vj,0):null;
   const q3w=list.filter(x=>x.q3!=null&&x.lj>0), q3Base=q3w.reduce((t,x)=>t+x.lj,0);
   const q3All=q3Base>0?q3w.reduce((t,x)=>t+x.q3*x.lj,0)/q3Base:null;
-  return {o,list,year,stichtag,all,title:all?"Alle Betreuer":o.betreuer,emps,color,sumLj,sumVj,q3All};
+  const selNames=[...sel].sort((a,b)=>a.localeCompare(b,"de"));
+  const title=everyone?"Alle Betreuer":selNames.length===1?selNames[0]:selNames.length<=3?selNames.join(", "):selNames.length+" Betreuer";
+  return {o,list,year,stichtag,all,title,emps,color,sumLj,sumVj,q3All};
 }
 async function betreuungMapCall(body){
   const {data:{session}}=await sb.auth.getSession();
@@ -16849,6 +16865,7 @@ function betreuungMapPageHtml(data,mapInfo){
 let betreuungBusy=false;
 async function betreuungPrepare(){
   const o=betreuungOptions();
+  if(!o.betreuer.length){ $("btlHint").textContent="Bitte mindestens einen Betreuer ankreuzen."; throw new Error("Kein Betreuer ausgewählt"); }
   $("betreuungModal").classList.add("hidden");
   toast("Betreuungsliste wird zusammengestellt …");
   const data=await betreuungBuildData(o);
@@ -16905,7 +16922,7 @@ function betreuungExcelModel(data,mapInfo){
   const total=["","","Summe ("+list.length+" FH)",...Array(lead-3).fill(""),data.sumLj,
     ...(o.vj?[data.sumVj,data.sumVj!=null?betreuungChange(data.sumLj,data.sumVj):null,list.reduce((t,x)=>t+(x.vjGes||0),0)]:[]),
     data.q3All,...(o.dg?dgM.map(()=>""):[]),...(o.storno?[""]:[]),...(o.map?[""]:[])];
-  const sheets=[{name:"Betreuungsliste",heading:"Fachhändler"+(data.all?" (alle Betreuer)":" von "+data.title),columns,rows,total}];
+  const sheets=[{name:"Betreuungsliste",heading:"Fachhändler"+(data.all?" ("+data.title+")":" von "+data.title),columns,rows,total}];
   if(o.monthly){
     sheets.push({name:"Monatsproduktion",heading:"Monatliche Produktion "+data.year,
       columns:[{h:"Nr",w:6,f:"int"},{h:"FH-Nr.",w:10,f:"text"},{h:"Fachhändler",w:34,f:"text"},...MONTH_LABELS.map(m=>({h:m,w:8,f:"int"})),{h:"Summe",w:10,f:"int"}],
@@ -17074,7 +17091,10 @@ function akqOverviewRows(){
     const curYm=akqOverviewCurYm();
     const monat=fh&&fh.monat!=null?Number(fh.monat):((mergedMonthlyFromDaily(state.dailyFH&&state.dailyFH[nr],fhContactsBulkIndex&&fhContactsBulkIndex[nr])[curYm])??null);
     const po=fh&&fh.poQuote!=null?Number(fh.poQuote):null;
-    rows.push({nr,name:(fh&&fh.name)||rec.name||(rc&&rc.name)||nr,ort:(fh&&fh.ort)||(rc&&rc.ort)||"",emp:emp||rec.gl||"",monat,po,
+    // Miete (Club.Weiss) im laufenden Monat - Monatswert aus fh_contacts.miete_monthly
+    const mm=fhMieteIndex&&fhMieteIndex[nr]&&fhMieteIndex[nr].monthly;
+    const miete=mm&&mm[curYm]!=null?Number(mm[curYm]):null;
+    rows.push({nr,name:(fh&&fh.name)||rec.name||(rc&&rc.name)||nr,ort:(fh&&fh.ort)||(rc&&rc.ort)||"",emp:emp||rec.gl||"",monat,miete,po,
       ansprechpartner:c.ansprechpartner||"",telefon:c.telefon||"",
       punkte:rec.punkte!=null?Number(rec.punkte):null,added,reached:staffeln.filter(Boolean).length,next});
   }
@@ -17114,33 +17134,41 @@ async function openAkqOverviewModal(){
   }catch(e){ console.warn("Akquiseübersicht: Kontaktdaten",e); }
   renderAkqOverview();
 }
+// Layout (Bug-Report 14.12.2026: PDF rechts abgeschnitten, PopUp nur mit
+// Querscrollen): feste Spaltenbreiten (table-layout:fixed, Summe 100 %),
+// Umbruch in allen Textspalten, Ansprechpartner + Telefon in einer Spalte.
+const AKQOV_COLS=[4,19,11,15,7,7,7,7,6,10,7];
 function akqOverviewTableHtml(d,forPdf){
-  const th=forPdf?"padding:7px 8px;font-size:10px;font-weight:800;color:#fff;background:#062A3F;text-align:right;text-transform:uppercase;letter-spacing:.3px":"";
-  const td=forPdf?"padding:6px 8px;font-size:11.5px;border-bottom:1px solid #E4EDF3;text-align:right;vertical-align:top":"";
+  const th=forPdf?"white-space:normal;padding:7px 6px;font-size:9.5px;font-weight:800;color:#fff;background:#062A3F;text-align:right;text-transform:uppercase;letter-spacing:.2px;vertical-align:bottom":"";
+  const td=forPdf?"padding:6px 6px;font-size:11px;border-bottom:1px solid #E4EDF3;text-align:right;vertical-align:top;overflow-wrap:anywhere;white-space:normal":"";
   const L=forPdf?";text-align:left":"";
-  const head=`<tr><th style="${th};text-align:center">Nr</th><th style="${th}${L}">Fachhändler</th><th style="${th}${L}">Mitarbeiter</th><th style="${th}${L}">Ansprechpartner</th><th style="${th}${L}">Telefon</th><th class="r" style="${th}">Verträge ${akqOverviewCurLabel()}</th><th class="r" style="${th}">PO-Quote</th><th class="r" style="${th}">Punkte gesamt</th><th class="r" style="${th}">+ ${escapeHtml(akqYmLabel(d.standYm).split(" ")[0])}</th><th class="r" style="${th}">Nächste Staffel</th><th class="r" style="${th}">Fehlend</th></tr>`;
+  const cur=akqOverviewCurLabel();
+  const cols=`<colgroup>${AKQOV_COLS.map(w=>`<col style="width:${w}%">`).join("")}</colgroup>`;
+  const head=`<tr><th style="${th};text-align:center">Nr</th><th style="${th}${L}">Fachhändler</th><th style="${th}${L}">Mitarbeiter</th><th style="${th}${L}">Ansprechpartner / Telefon</th><th class="r" style="${th}">Verträge ${cur}</th><th class="r" style="${th}">Miete ${cur}</th><th class="r" style="${th}">PO-Quote</th><th class="r" style="${th}">Punkte gesamt</th><th class="r" style="${th}">+ ${escapeHtml(akqYmLabel(d.standYm).split(" ")[0])}</th><th class="r" style="${th}">Nächste Staffel</th><th class="r" style="${th}">Fehlend</th></tr>`;
   const body=d.rows.map((r,i)=>{
     const bg=forPdf&&i%2?"background:#FAFCFD;":"";
-    const nextTxt=r.next?`Staffel ${r.next.nextIdx+1} (${r.next.threshold})`:"alle 7 erreicht 🏆";
+    const nextTxt=r.next?`Staffel ${r.next.nextIdx+1}<br><span style="color:#5D7284;font-size:.9em">(${r.next.threshold} Pkt.)</span>`:"alle 7 🏆";
     const miss=r.next?fmtPkt(r.next.missing):"–";
     const missStyle=r.next&&r.next.missing<=10?"color:#12A150;font-weight:900":"font-weight:900";
     const add=r.added==null?"–":(r.added>0?"+"+fmtPkt(r.added):fmtPkt(r.added));
-    const nameCell=forPdf?`<b style="color:#062A3F">${escapeHtml(r.name)}</b><br><span style="color:#5D7284;font-size:10.5px">FH ${escapeHtml(r.nr)}${r.ort?" · "+escapeHtml(r.ort):""}</span>`
+    const nameCell=forPdf?`<b style="color:#062A3F">${escapeHtml(r.name)}</b><br><span style="color:#5D7284;font-size:10px">FH ${escapeHtml(r.nr)}${r.ort?" · "+escapeHtml(r.ort):""}</span>`
       :`<button type="button" class="hname fh-name-link" data-fh-nr="${escapeHtml(r.nr)}">${escapeHtml(r.name)}</button><br><span class="betr">FH ${escapeHtml(r.nr)}${r.ort?" · "+escapeHtml(r.ort):""}</span>`;
+    const tel=r.telefon?(forPdf?escapeHtml(r.telefon):`<a href="tel:${escapeHtml(r.telefon.replace(/[^\d+]/g,""))}">${escapeHtml(r.telefon)}</a>`):"";
+    const contact=(r.ansprechpartner||tel)?`${escapeHtml(r.ansprechpartner||"")}${r.ansprechpartner&&tel?"<br>":""}<span style="${forPdf?"color:#5D7284;font-size:10px":"font-size:11px"}">${tel}</span>`:"–";
     return `<tr style="${bg}"><td style="${td};text-align:center;font-weight:900;color:#009FE3">${r.no}</td>
-      <td style="${td}${L};white-space:normal">${nameCell}</td>
+      <td style="${td}${L}">${nameCell}</td>
       <td style="${td}${L}" data-label="Mitarbeiter">${escapeHtml(r.emp||"–")}</td>
-      <td style="${td}${L};white-space:normal" data-label="Ansprechpartner">${escapeHtml(r.ansprechpartner||"–")}</td>
-      <td style="${td}${L};white-space:nowrap" data-label="Telefon">${r.telefon?(forPdf?escapeHtml(r.telefon):`<a href="tel:${escapeHtml(r.telefon.replace(/[^\d+]/g,""))}">${escapeHtml(r.telefon)}</a>`):"–"}</td>
-      <td class="r" style="${td}" data-label="Verträge ${akqOverviewCurLabel()}">${r.monat!=null?fmt(r.monat):"–"}</td>
+      <td style="${td}${L}" data-label="Ansprechpartner">${contact}</td>
+      <td class="r" style="${td}" data-label="Verträge ${cur}">${r.monat!=null?fmt(r.monat):"–"}</td>
+      <td class="r" style="${td}" data-label="Miete ${cur}">${r.miete!=null?fmt(r.miete):"–"}</td>
       <td class="r" style="${td}" data-label="PO-Quote">${r.po!=null?(r.po*100).toFixed(1).replace(".",",")+" %":"–"}</td>
       <td class="r" style="${td};font-weight:800" data-label="Punkte gesamt">${r.punkte!=null?fmtPkt(r.punkte):"–"}</td>
       <td class="r" style="${td}${r.added>0?";color:#12A150;font-weight:800":""}" data-label="+ Vormonat">${add}</td>
-      <td class="r" style="${td};white-space:nowrap" data-label="Nächste Staffel">${nextTxt}</td>
+      <td class="r" style="${td}" data-label="Nächste Staffel">${nextTxt}</td>
       <td class="r" style="${td};${missStyle}" data-label="Fehlend">${miss}</td></tr>`;
   }).join("");
-  return forPdf?`<table style="width:100%;border-collapse:collapse"><thead>${head}</thead><tbody>${body}</tbody></table>`
-    :`<table class="akqov-tbl"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+  return forPdf?`<table style="width:100%;border-collapse:collapse;table-layout:fixed">${cols}<thead>${head}</thead><tbody>${body}</tbody></table>`
+    :`<table class="akqov-tbl">${cols}<thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
 function renderAkqOverview(){
   const d=akqOverviewRows();
@@ -17166,7 +17194,7 @@ async function exportAkqOverviewPdf(){
         <div style="font-size:10.5px;color:#5D7284;text-align:right">Wertgarantie Performance Dashboard<br>Erstellt am: ${fmtNowDateTime()}</div>
       </div>
       ${akqOverviewTableHtml(d,true)}
-      <div class="pdf-block" style="font-size:9.5px;color:#5D7284;margin-top:12px;line-height:1.45">Staffeln: ${AKQ_STAFFEL_THRESHOLDS.map((t,i)=>"Staffel "+(i+1)+" = "+t).join(" · ")} Punkte (Jahrespunktekonto, Rücksetzung am 1.1.). „+“ = im letzten Monat hinzugefügte Punkte${d.prevYm?" ("+escapeHtml(akqYmLabel(d.standYm))+" ggü. "+escapeHtml(akqYmLabel(d.prevYm))+")":""}; „–“ = kein Vormonatsstand vorhanden. Grün = höchstens 10 Punkte bis zur nächsten Staffel. Verträge ${akqOverviewCurLabel()} = Produktion im laufenden Monat bis ${state.latest&&state.latest.vortag?fmtDate(state.latest.vortag):"zur letzten Einspielung"}, PO-Quote = Wert des laufenden Jahres laut Tageseinspielung.</div>`;
+      <div class="pdf-block" style="font-size:9.5px;color:#5D7284;margin-top:12px;line-height:1.45">Staffeln: ${AKQ_STAFFEL_THRESHOLDS.map((t,i)=>"Staffel "+(i+1)+" = "+t).join(" · ")} Punkte (Jahrespunktekonto, Rücksetzung am 1.1.). „+“ = im letzten Monat hinzugefügte Punkte${d.prevYm?" ("+escapeHtml(akqYmLabel(d.standYm))+" ggü. "+escapeHtml(akqYmLabel(d.prevYm))+")":""}; „–“ = kein Vormonatsstand vorhanden. Grün = höchstens 10 Punkte bis zur nächsten Staffel. Verträge ${akqOverviewCurLabel()} = Produktion im laufenden Monat bis ${state.latest&&state.latest.vortag?fmtDate(state.latest.vortag):"zur letzten Einspielung"}, Miete ${akqOverviewCurLabel()} = Club.Weiss-Verträge im laufenden Monat laut letztem Miete-Report. PO-Quote = Wert des laufenden Jahres laut Tageseinspielung.</div>`;
     document.body.appendChild(box);
     await new Promise(r=>setTimeout(r,30));
     const {jsPDF}=window.jspdf;
@@ -17190,9 +17218,9 @@ async function exportAkqOverviewExcel(){
       kpis:[{label:"Anzahl Akquisehändler",value:d.rows.length,f:"int",strong:true},{label:"Punkte gesamt",value:d.rows.reduce((t,r)=>t+(r.punkte||0),0),f:"dec"},{label:"Im letzten Monat hinzugefügt",value:d.rows.reduce((t,r)=>t+(r.added>0?r.added:0),0),f:"dec"}],
       sheets:[{name:"Akquiseübersicht",heading:"Akquisehändler – sortiert nach fehlenden Punkten bis zur nächsten Staffel",
         columns:[{h:"Nr",w:6,f:"int"},{h:"FH-Nr.",w:10,f:"text"},{h:"Fachhändler",w:36,f:"text"},{h:"Ort",w:18,f:"text"},{h:"Mitarbeiter",w:22,f:"text"},{h:"Ansprechpartner",w:24,f:"text"},{h:"Telefon",w:18,f:"text"},
-          {h:"Verträge "+akqOverviewCurLabel(),w:12,f:"int"},{h:"PO-Quote (LJ)",w:12,f:"pct"},
+          {h:"Verträge "+akqOverviewCurLabel(),w:12,f:"int"},{h:"Miete (Club.Weiss) "+akqOverviewCurLabel(),w:14,f:"int"},{h:"PO-Quote (LJ)",w:12,f:"pct"},
           {h:"Punkte gesamt",w:13,f:"dec"},{h:"Im letzten Monat hinzugefügt",w:15,f:"dec"},{h:"Erreichte Staffeln",w:11,f:"int"},{h:"Nächste Staffel",w:11,f:"text",a:"center"},{h:"Schwelle",w:10,f:"int"},{h:"Fehlende Punkte",w:12,f:"dec"}],
-        rows:d.rows.map(r=>[r.no,r.nr,r.name,r.ort,r.emp,r.ansprechpartner,r.telefon,r.monat,r.po,r.punkte,r.added,r.reached,r.next?"Staffel "+(r.next.nextIdx+1):"alle erreicht",r.next?r.next.threshold:null,r.next?r.next.missing:null])}],
+        rows:d.rows.map(r=>[r.no,r.nr,r.name,r.ort,r.emp,r.ansprechpartner,r.telefon,r.monat,r.miete,r.po,r.punkte,r.added,r.reached,r.next?"Staffel "+(r.next.nextIdx+1):"alle erreicht",r.next?r.next.threshold:null,r.next?r.next.missing:null])}],
       note:"Staffeln: "+AKQ_STAFFEL_THRESHOLDS.map((t,i)=>(i+1)+" = "+t).join(", ")+" Punkte (Jahrespunktekonto). „Im letzten Monat hinzugefügt“ = Stand "+akqYmLabel(d.standYm)+(d.prevYm?" ggü. "+akqYmLabel(d.prevYm):"")+"; leer = kein Vormonatsstand.",
       filename:"Akquiseuebersicht_"+asciiFilenamePart(akqOverviewTitle())+"_"+iso(new Date())+".xlsx"};
     let blob;
@@ -17302,8 +17330,9 @@ $("akqovExcelBtn").onclick=()=>openPdfTargetChoice(()=>exportAkqOverviewExcel(),
 $("akqovHistBtn").onclick=async()=>{ await backfillAkqPunkteHistory(false); renderAkqOverview(); };
 $("setBetreuungBtn").onclick=openBetreuungModal;
 $("betreuungClose").onclick=()=>$("betreuungModal").classList.add("hidden");
-$("btlPdfBtn").onclick=()=>openPdfTargetChoice(()=>exportBetreuungPdf());
-$("btlExcelBtn").onclick=()=>openPdfTargetChoice(()=>exportBetreuungExcel(),{excel:true});
+const btlHasEmp=()=>{ const ok=document.querySelectorAll("#btlBetreuerList .btl-emp:checked").length>0; $("btlHint").textContent=ok?"":"Bitte mindestens einen Betreuer ankreuzen."; return ok; };
+$("btlPdfBtn").onclick=()=>{ if(btlHasEmp()) openPdfTargetChoice(()=>exportBetreuungPdf()); };
+$("btlExcelBtn").onclick=()=>{ if(btlHasEmp()) openPdfTargetChoice(()=>exportBetreuungExcel(),{excel:true}); };
 $("setAkpDailyChk").onchange=toggleUserAkpDaily;
 $("deckungsgradEnabledChk").onchange=toggleDeckungsgradEnabled;
 $("deckungsgradVisibilityBtn").onclick=openDeckungsgradVisibilityModal;
