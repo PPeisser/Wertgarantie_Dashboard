@@ -12003,6 +12003,15 @@ async function appendBoxPagesToPdf(pdf,box,newPage,format,orientation,jpegQualit
     pages.push({start,end});
     start=end;
   }
+  // Bug-Report 14.12.2026 (Betreuungsliste: 2. Seite leer): ragt nur noch der
+  // leere Innenabstand der Box (Padding) über die letzte Seite hinaus, ergab
+  // das eine eigene, leere Seite. Ein Rest unter 60 px ohne Text/Zeile/Block
+  // wird deshalb verworfen.
+  if(pages.length>1){
+    const last=pages[pages.length-1];
+    const hasContent=textRuns.some(r=>r.y+r.h>last.start+1)||rowEnds.some(c=>c>last.start+1)||blockEnds.some(c=>c>last.start+1);
+    if(last.end-last.start<60&&!hasContent) pages.pop();
+  }
   // 2) Seiten paketweise rendern (Canvas-Fläche je Paket <= ~12 Mio. Pixel).
   // Tempo: html2canvas verarbeitet sonst bei JEDEM Paket die komplette Box
   // (bei 2.600 Tabellenzeilen ~7 s je Paket). In der Kopie, die html2canvas
@@ -16832,7 +16841,7 @@ function betreuungMapPageHtml(data,mapInfo){
   return mapInfo.maps.map(m=>`<div class="pdf-block" style="padding-bottom:6px">
       ${betreuungHeaderHtml(data,"Karte · "+m.title).replace('class="pdf-block" ','')}
       <div style="display:flex;justify-content:space-between;align-items:baseline;margin:-4px 0 6px;font-size:11.5px"><b style="color:#062A3F">${escapeHtml(m.title)}</b><span style="color:#5D7284">${escapeHtml(m.sub)}</span></div>
-      <img src="${m.img}" style="width:1010px;max-width:100%;display:block;margin:0 auto;border:1px solid #DCE7EE;border-radius:8px">
+      <img src="${m.img}" style="width:960px;max-width:100%;display:block;margin:0 auto;border:1px solid #DCE7EE;border-radius:8px">
       ${legend}
       <div style="font-size:9.5px;color:#5D7284;margin-top:4px">${escapeHtml(note)}</div>
     </div>`).join("");
