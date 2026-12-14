@@ -1164,3 +1164,9 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 -- fh_deckungsgrad_for() (nur Ampel + Tendenz, nie Rohwerte), execute nur
 -- für authenticated.
 -- create or replace function public.fh_deckungsgrad_for_many(p_fh_nrs text[]) returns table(fh_nr text, dg1_ampel text, ...) ...
+
+-- Migration fh_contacts_akq_punkte_monthly (14.12.2026, Akquiseübersicht):
+-- fh_contacts.akq_punkte_monthly jsonb {"YYYY-MM": Punkte} (Stand-Monat der
+-- Akquisestaffel-Datei) + RPC fh_akq_punkte_hist_upsert(rows jsonb, p_month
+-- text) ergänzt je Einspielung den Monatsstand (nie überschreibend).
+-- alter table public.fh_contacts add column if not exists akq_punkte_monthly jsonb not null default '{}'::jsonb;
