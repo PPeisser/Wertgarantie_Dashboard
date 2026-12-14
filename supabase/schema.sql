@@ -1158,3 +1158,9 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 -- "Tagesproduktion im AKP-PopUp anzeigen"; wirksam nur bei Admin-Schalter
 -- dashboard_kv "akp_daily_enabled" = '1'.
 -- alter table public.user_settings add column if not exists akp_daily_enabled boolean not null default false;
+
+-- Migration fh_deckungsgrad_for_many (14.12.2026, Betreuungsliste): DG-Ampeln
+-- für viele Händler in einem Aufruf - gleiche Logik/Vertraulichkeit wie
+-- fh_deckungsgrad_for() (nur Ampel + Tendenz, nie Rohwerte), execute nur
+-- für authenticated.
+-- create or replace function public.fh_deckungsgrad_for_many(p_fh_nrs text[]) returns table(fh_nr text, dg1_ampel text, ...) ...

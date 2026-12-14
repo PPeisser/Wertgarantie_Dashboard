@@ -280,11 +280,15 @@ Deno.serve(async (req) => {
     if (!to || !subject || !html || !attachmentBase64) {
       return json({ error: "to, subject, html, attachmentBase64 erforderlich" }, 400);
     }
+    // Nutzervorgabe 14.12.2026 (Betreuungsliste): neben PDF auch Excel
+    // versenden - nur diese zwei Typen zulassen, sonst PDF wie bisher.
+    const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    const contentType = String(body.attachmentContentType || "") === XLSX_TYPE ? XLSX_TYPE : "application/pdf";
     try {
       await sendMail(subject, to, html, [{
         filename: attachmentFilename.replace(/"/g, ""),
         content: attachmentBase64,
-        contentType: "application/pdf",
+        contentType,
       }]);
       return json({ ok: true });
     } catch (e) {

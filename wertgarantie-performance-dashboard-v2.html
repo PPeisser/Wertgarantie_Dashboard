@@ -548,6 +548,11 @@ td .betr{font-size:11px;color:var(--muted)}
    einen AKP-Namen in der Top/Flop-Liste) geöffnet werden kann - sonst
    entstünde derselbe Bug eine Ebene tiefer. */
 #akpModal,#akpContactModal{z-index:65}
+#betreuungModal{z-index:60}
+.btl-opts{display:flex;flex-direction:column;gap:7px;background:var(--panel-2,#F3F7FA);border-radius:10px;padding:10px 12px}
+.btl-opts label{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;cursor:pointer}
+.btl-opts input{width:17px;height:17px;flex-shrink:0}
+.btl-opts label.hidden{display:none}
 /* pdfTargetModal/pdfSendModal/fhPdfChoiceModal sind die "Drucken oder
    Versenden"-Auswahldialoge (siehe openPdfTargetChoice()) - diese werden u.a.
    AUS #fhModal heraus geöffnet (⬇ Datenblatt als PDF), während #fhModal dabei
@@ -1288,6 +1293,12 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
       <div class="hint">Zeigt im PopUp jedes AKP die Produktion je Tag mit Monatsauswahl (wie bei den Gruppen). Tag antippen = Tages-PDF. Wird sofort gespeichert.</div>
     </div>
 
+    <div id="setBetreuungSection" class="hidden">
+      <h4 style="margin:20px 0 8px;color:var(--wg-navy);font-size:14px">📋 Betreuungsliste</h4>
+      <button class="btn btn-blue" id="setBetreuungBtn">📋 Betreuungsliste erstellen</button>
+      <div class="hint">Alle Händler eines Betreuers (oder aller) mit Produktion und 3-für-2-Quote, optional AKP, Stornoquoten, DG-Ampel, Vorjahr, Monatsproduktion und Karte – als PDF oder Excel, auch per Mail.</div>
+    </div>
+
     <h4 style="margin:20px 0 8px;color:var(--wg-navy);font-size:14px">🎓 Trainerbetreuung</h4>
     <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;flex-wrap:wrap">
       Wochenbericht per Mail:
@@ -1850,10 +1861,48 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
 </div>
 
 <!-- PDF: Drucken oder Versenden (gilt für Dashboard-, FH- und AKP-PDF) -->
+<!-- Betreuungsliste (Nutzervorgabe 14.12.2026), geöffnet aus den Einstellungen -->
+<div class="modal-bg hidden" id="betreuungModal">
+  <div class="modal" style="max-width:520px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px">
+      <h3 style="margin:0">📋 Betreuungsliste</h3>
+      <button class="btn btn-ghost" id="betreuungClose" style="padding:7px 12px">✕</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
+      <label style="font-weight:700;font-size:13.5px">Betreuer
+        <select id="btlBetreuer" style="width:100%;margin-top:4px"></select>
+      </label>
+      <label style="font-weight:700;font-size:13.5px">Sortierung
+        <select id="btlSort" style="width:100%;margin-top:4px">
+          <option value="prod">Nach Produktion (LJ)</option>
+          <option value="plz">Nach PLZ / Ort (Routenplanung)</option>
+          <option value="name">Nach Name</option>
+        </select>
+      </label>
+      <div style="font-size:12.5px;color:var(--muted)">Immer enthalten: Händler mit Adresse, Produktion des aktuellen Jahres und 3-für-2-Quote.</div>
+      <div class="btl-opts">
+        <label><input type="checkbox" id="btlAkp"> AKP anzeigen</label>
+        <label id="btlStornoRow"><input type="checkbox" id="btlStorno"> Stornoquoten (AKP)</label>
+        <label id="btlDgRow"><input type="checkbox" id="btlDg"> DG-Ampel</label>
+        <label><input type="checkbox" id="btlVj"> Vorjahresproduktion inkl. Vergleich zum LJ</label>
+        <label><input type="checkbox" id="btlMonthly"> Monatliche Produktion</label>
+        <label><input type="checkbox" id="btlMap"> 🗺️ Karte mit nummerierten Standorten (erste Seite)</label>
+        <label><input type="checkbox" id="btlHideEmpty" checked> Händler ohne Produktion (LJ und VJ) ausblenden</label>
+      </div>
+      <div class="error" id="btlHint"></div>
+      <div class="actions" style="margin-top:4px">
+        <button class="btn btn-ghost" id="btlExcelBtn">📊 Excel</button>
+        <button class="btn btn-blue" id="btlPdfBtn">📄 PDF</button>
+      </div>
+      <div class="hint">Bei PDF und Excel kannst du jeweils zwischen Herunterladen und Versenden per E-Mail wählen.</div>
+    </div>
+  </div>
+</div>
+
 <div class="modal-bg hidden" id="pdfTargetModal">
   <div class="modal" style="max-width:380px">
-    <h3 style="margin:0 0 6px">PDF</h3>
-    <p style="font-size:13px;color:var(--muted);margin:0 0 16px">Soll das PDF heruntergeladen/gedruckt oder per E-Mail versendet werden?</p>
+    <h3 style="margin:0 0 6px" id="pdfTargetTitle">PDF</h3>
+    <p style="font-size:13px;color:var(--muted);margin:0 0 16px" id="pdfTargetText">Soll das PDF heruntergeladen/gedruckt oder per E-Mail versendet werden?</p>
     <div class="actions">
       <button class="btn btn-ghost" id="pdfTargetCancel">Abbrechen</button>
       <button class="btn btn-ghost" id="pdfTargetSend">📧 Versenden</button>
@@ -1865,7 +1914,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
 <!-- PDF per Mail versenden: eigene Adresse oder freie Eingabe -->
 <div class="modal-bg hidden" id="pdfSendModal">
   <div class="modal" style="max-width:420px">
-    <h3 style="margin:0 0 6px">PDF per E-Mail versenden</h3>
+    <h3 style="margin:0 0 6px" id="pdfSendTitle">PDF per E-Mail versenden</h3>
     <label style="display:flex;align-items:flex-start;gap:8px;font-weight:700;font-size:13.5px;margin:14px 0 4px;cursor:pointer">
       <input type="radio" name="pdfSendTarget" id="pdfSendOwnRadio" checked style="width:auto;margin-top:3px;flex-shrink:0">
       <span>An meine E-Mail-Adresse (<span id="pdfSendOwnEmail" style="white-space:nowrap">–</span>)</span>
@@ -2135,6 +2184,10 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
       <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;background:var(--panel-2,#F3F7FA);border-radius:8px;padding:8px 12px;width:fit-content" title="Gibt die Tagesproduktion im AKP-PopUp frei - jede:r Mitarbeiter:in schaltet sie dann selbst in den Einstellungen ein.">
         <input type="checkbox" id="akpDailyEnabledChk" style="width:17px;height:17px;flex-shrink:0">
         AKP-Tagesproduktion (PopUp, pro Nutzer in den Einstellungen)
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;background:var(--panel-2,#F3F7FA);border-radius:8px;padding:8px 12px;width:fit-content" title="Betreuungsliste (PDF/Excel, optional mit Karte) in den Einstellungen für alle Mitarbeiter:innen freischalten.">
+        <input type="checkbox" id="betreuungslisteEnabledChk" style="width:17px;height:17px;flex-shrink:0">
+        Betreuungsliste (Einstellungen)
       </label>
       <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;background:var(--panel-2,#F3F7FA);border-radius:8px;padding:8px 12px;width:fit-content">
         <input type="checkbox" id="deckungsgradEnabledChk" style="width:17px;height:17px;flex-shrink:0">
@@ -2697,6 +2750,9 @@ let akpPeerCompareEnabled = false;
 // sichtbar wird sie dann pro Nutzer über user_settings.akp_daily_enabled
 // (Einstellungen). Beide standardmäßig aus.
 let akpDailyEnabled = false;
+// Betreuungsliste in den Einstellungen (Nutzervorgabe 14.12.2026), Admin-
+// Schalter dashboard_kv "betreuungsliste_enabled". Standardmäßig aus.
+let betreuungslisteEnabled = false;
 // Zeitraum (Kalenderjahre inkl. laufendem Jahr) ohne Produktion, ab dem ein
 // FH/AKP in der Karteileichen-Review-Liste (Admin-Panel, DSGVO-Befund N-2)
 // als Kandidat auftaucht (dashboard_kv-Key "karteileichen_jahre") - rein ein
@@ -3031,14 +3087,15 @@ async function callAdminFn(action, payload){
     return await res.json();
   }catch(e){ return { error: String(e) }; }
 }
-async function sendPdfByMail({to,subject,html,pdfDataUri,filename}){
+const XLSX_MIME="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+async function sendPdfByMail({to,subject,html,pdfDataUri,filename,contentType}){
   const base64=pdfDataUri.split(",")[1]||"";
   try{
     const { data:{ session } } = await sb.auth.getSession();
     const res = await fetch(SUPABASE_URL+"/functions/v1/dashboard-mailer", {
       method:"POST",
       headers:{ "Content-Type":"application/json", "Authorization":"Bearer "+session.access_token },
-      body: JSON.stringify({ type:"sendPdf", to, subject, html, attachmentBase64:base64, attachmentFilename:filename })
+      body: JSON.stringify({ type:"sendPdf", to, subject, html, attachmentBase64:base64, attachmentFilename:filename, attachmentContentType:contentType||"application/pdf" })
     });
     return await res.json();
   }catch(e){ return { error: String(e) }; }
@@ -3058,6 +3115,12 @@ let pdfSendExtra=null;
 function openPdfTargetChoice(fn,extra){
   pendingPdfAction=fn;
   pdfSendExtra=extra||null;
+  // extra.excel (Betreuungsliste): gleicher Dialog, Beschriftung "Excel".
+  const xl=!!(extra&&extra.excel);
+  $("pdfTargetTitle").textContent=xl?"Excel":"PDF";
+  $("pdfTargetText").textContent=xl?"Soll die Excel-Datei heruntergeladen oder per E-Mail versendet werden?":"Soll das PDF heruntergeladen/gedruckt oder per E-Mail versendet werden?";
+  $("pdfTargetPrint").textContent=xl?"⬇ Herunterladen":"🖨 Drucken";
+  $("pdfSendTitle").textContent=xl?"Excel per E-Mail versenden":"PDF per E-Mail versenden";
   $("pdfTargetModal").classList.remove("hidden");
 }
 function fhPdfSendExtra(){
@@ -3420,6 +3483,7 @@ function openAdminModal(){
   $("fhSearchEnabledChk").checked=fhSearchEnabled;
   $("akpPeerCompareEnabledChk").checked=akpPeerCompareEnabled;
   $("akpDailyEnabledChk").checked=akpDailyEnabled;
+  $("betreuungslisteEnabledChk").checked=betreuungslisteEnabled;
   $("deckungsgradEnabledChk").checked=deckungsgradEnabled;
   $("empRankingEnabledChk").checked=empRankingEnabled;
   $("stornoquotenEnabledChk").checked=stornoquotenEnabled;
@@ -4052,6 +4116,7 @@ function showSettingsModal(){
   $("setTbFreq").value=userSettings.notif_trainerbetreuung_frequency||"weekly";
   $("setAftersalesSection").classList.toggle("hidden",!aftersalesEnabled);
   $("setAkpDailySection").classList.toggle("hidden",!akpDailyEnabled);
+  $("setBetreuungSection").classList.toggle("hidden",!betreuungslisteEnabled);
   $("setAkpDailyChk").checked=!!userSettings.akp_daily_enabled;
   $("settingsModal").classList.remove("hidden");
   renderImportLog();
@@ -8762,7 +8827,7 @@ async function loadAll(){
     "wg-state","wg-goals","performance_dialog_enabled","performance_dialog_admin_enabled",
     "chefgespraech_enabled","kooperationsgespraech_enabled","auswertung_enabled","fh_ziel_enabled",
     "auswertung_send_employee_allowed","auswertung_send_external_allowed",
-    "fh_search_enabled","akp_peer_compare_enabled","akp_daily_enabled","karteileichen_jahre","karteileichen_review_fh",
+    "fh_search_enabled","akp_peer_compare_enabled","akp_daily_enabled","betreuungsliste_enabled","karteileichen_jahre","karteileichen_review_fh",
     "karteileichen_review_akp","deckungsgrad_enabled","deckungsgrad_visible_metrics",
     "emp_ranking_enabled","stornoquoten_enabled","miete_last_import","akq_import_notify_enabled",
     "perf_ergaenzungen_enabled","akquisequote_at_enabled","neunwochen_all_enabled","trainerbetreuung_enabled"
@@ -8780,6 +8845,7 @@ async function loadAll(){
   fhSearchEnabled=kv["fh_search_enabled"]==="1";
   akpPeerCompareEnabled=kv["akp_peer_compare_enabled"]==="1";
   akpDailyEnabled=kv["akp_daily_enabled"]==="1";
+  betreuungslisteEnabled=kv["betreuungsliste_enabled"]==="1";
   karteileichenJahre=parseInt(kv["karteileichen_jahre"])||3;
   try{ const r=kv["karteileichen_review_fh"]; fhKarteileichenReview=r?JSON.parse(r):null; }catch(e){}
   try{ const r=kv["karteileichen_review_akp"]; akpKarteileichenReview=r?JSON.parse(r):null; }catch(e){}
@@ -13849,6 +13915,15 @@ async function renderAuswertungExcelJs(model){
     const n=ws.getCell(r,2); n.value=model.note; n.font={name:FONT,size:9,italic:true,color:{argb:MUTED}}; n.alignment={wrapText:true,vertical:"top"};
     pageSetup(ws,0,false);
   }
+  // Karte (Betreuungsliste): Bild als eigenes Blatt nach der Übersicht.
+  if(model.mapImage){
+    const ws=wb.addWorksheet("Karte",{views:[{showGridLines:false}]});
+    ws.columns=Array.from({length:12},()=>({width:12}));
+    titleBlock(ws,12,"Standorte (Nummer = Nr in der Liste)");
+    const imgId=wb.addImage({base64:model.mapImage,extension:"png"});
+    ws.addImage(imgId,{tl:{col:0.2,row:6},ext:{width:900,height:636}});
+    pageSetup(ws,0,true);
+  }
   // Tabellenblätter
   for(const sh of model.sheets){
     const nCols=sh.columns.length;
@@ -16322,6 +16397,425 @@ function maybeAskGoal(){
   if(!goals[k]&&!askedGoal[k]){ askedGoal[k]=true; openGoalModal(false); }
 }
 
+/* ---------- Betreuungsliste (Nutzervorgabe 14.12.2026) ----------
+   Liste aller Händler eines Betreuers (oder aller Betreuer) mit LJ-
+   Produktion und 3-für-2-Quote (immer), optional AKP, Stornoquoten,
+   DG-Ampel, Vorjahr inkl. Vergleich, Monatsproduktion und Karte (erste
+   Seite, nummerierte Standorte). Export als PDF (Querformat) oder Excel,
+   beides auch per Mail (pdfTargetModal/pdfSendModal wie gehabt).
+   Freigabe über den Admin-Schalter "Betreuungsliste" (dashboard_kv
+   betreuungsliste_enabled). DG-Ampel/Storno nur, wenn die jeweiligen
+   Funktionen im Admin-Panel aktiv sind (Vertraulichkeit DG: nur Ampel). */
+const BETREUUNG_COLORS=["#009FE3","#E0234E","#12A150","#F59E0B","#7C3AED","#0B5A8A","#DB2777","#65A30D","#EA580C","#0891B2","#4F46E5","#A16207"];
+// Orientierungsorte für die Karte ohne Google-Hintergrund (Fallback).
+const BETREUUNG_REF_CITIES=[["Wien",48.2082,16.3738],["Graz",47.0707,15.4395],["Linz",48.3069,14.2858],["Salzburg",47.8095,13.055],["Innsbruck",47.2692,11.4041],["Klagenfurt",46.6249,14.3050],["St. Pölten",48.2047,15.6256],["Bregenz",47.5031,9.7471],["Eisenstadt",47.8456,16.5233],["Villach",46.6111,13.8558],["Wels",48.1575,14.0289],["Wr. Neustadt",47.8150,16.2444],["Leoben",47.3765,15.0914],["Lienz",46.8289,12.7693],["Feldkirch",47.2397,9.5980]];
+function openBetreuungModal(){
+  if(!betreuungslisteEnabled){ toast("Die Betreuungsliste ist aktuell nicht aktiviert."); return; }
+  const sel=$("btlBetreuer");
+  const emps=[...EMPLOYEES].sort((a,b)=>a.localeCompare(b,"de"));
+  sel.innerHTML=`<option value="__alle__">Alle Betreuer</option>`+emps.map(e=>`<option value="${escapeHtml(e)}">${escapeHtml(e)}</option>`).join("");
+  sel.value=EMPLOYEES.includes(myName)?myName:"__alle__";
+  $("btlDgRow").classList.toggle("hidden",!deckungsgradEnabled);
+  $("btlStornoRow").classList.toggle("hidden",!stornoquotenEnabled);
+  if(!deckungsgradEnabled) $("btlDg").checked=false;
+  if(!stornoquotenEnabled) $("btlStorno").checked=false;
+  $("btlHint").textContent="";
+  $("betreuungModal").classList.remove("hidden");
+}
+function betreuungOptions(){
+  return {
+    betreuer:$("btlBetreuer").value,
+    sort:$("btlSort").value,
+    hideEmpty:$("btlHideEmpty").checked,
+    akp:$("btlAkp").checked,
+    storno:stornoquotenEnabled&&$("btlStorno").checked,
+    dg:deckungsgradEnabled&&$("btlDg").checked,
+    vj:$("btlVj").checked,
+    monthly:$("btlMonthly").checked,
+    map:$("btlMap").checked,
+  };
+}
+async function betreuungChunks(arr,size,fn){
+  const out=[];
+  for(let i=0;i<arr.length;i+=size) out.push(...(await fn(arr.slice(i,i+size))||[]));
+  return out;
+}
+// VJ für denselben Zeitraum wie LJ (Jan bis Stichtag), wenn kein Wert aus der
+// Tageseinspielung vorliegt: Vormonate voll, laufender Monat anteilig.
+function betreuungVjSamePeriod(monthly,year,stichtag){
+  const m=+stichtag.slice(5,7), d=+stichtag.slice(8,10);
+  const dim=new Date(Date.UTC(year,m,0)).getUTCDate();
+  let sum=0, any=false;
+  for(let i=1;i<=m;i++){
+    const v=monthly[(year-1)+"-"+String(i).padStart(2,"0")];
+    if(v==null) continue;
+    any=true; sum+=i<m?v:Math.round(v*d/dim);
+  }
+  return any?sum:null;
+}
+async function betreuungBuildData(o){
+  if(!EMPLOYEES.length) await loadEmployees();
+  if(!fhContactsAllIndex||!Object.keys(fhContactsAllIndex).length) await loadFhContactsIndicesAll();
+  if((o.akp||o.storno)&&!akpContactsIndex) await loadAkpContactsIndex();
+  const s=state.latest||{};
+  const year=+(s.jahr||new Date().getFullYear());
+  const stichtag=s.vortag||iso(new Date());
+  const all=o.betreuer==="__alle__";
+  const list=[];
+  for(const r of fhAllKnownList()){
+    const emp=fhEmpFor(r.nr)||r.emp||null;
+    if(!emp||!EMPLOYEES.includes(emp)) continue;
+    if(!all&&emp!==o.betreuer) continue;
+    const rec=fhContactsAllIndex&&fhContactsAllIndex[r.nr];
+    if(rec&&rec.gesperrt_am) continue;
+    const f=s.fh&&s.fh[r.nr];
+    const monthly=mergedMonthlyFromDaily(state.dailyFH&&state.dailyFH[r.nr],fhContactsBulkIndex&&fhContactsBulkIndex[r.nr]);
+    let ljSum=0, vjGes=0, vjAny=false;
+    for(const [k,v] of Object.entries(monthly)){
+      if(+k.slice(0,4)===year) ljSum+=Number(v)||0;
+      if(+k.slice(0,4)===year-1){ vjGes+=Number(v)||0; vjAny=true; }
+    }
+    const lj=f&&f.lj!=null?f.lj:ljSum;
+    const vj=f&&f.vj!=null?f.vj:betreuungVjSamePeriod(monthly,year,stichtag);
+    if(o.hideEmpty&&!lj&&!vjGes) continue;
+    list.push({nr:r.nr,name:r.name||r.nr,ort:r.ort||"",plz:r.plz||"",emp,lj,vj,vjGes:vjAny?vjGes:null,q3:f&&f.q3fuer2!=null?f.q3fuer2:null,monthly,akp:[],dg:null,geo:null});
+  }
+  const nrs=list.map(x=>x.nr);
+  const byNr={}; list.forEach(x=>byNr[x.nr]=x);
+  // Adresse/Kontakt
+  const contacts=await betreuungChunks(nrs,200,async part=>{
+    const {data,error}=await sb.from("fh_contacts").select("fh_nr,strasse,plz,ort,telefon,email,ansprechpartner").in("fh_nr",part);
+    if(error) throw error; return data;
+  });
+  for(const c of contacts){ const x=byNr[resolveFhDup(c.fh_nr)]; if(!x) continue; x.strasse=x.strasse||c.strasse||""; x.plz=x.plz||c.plz||""; x.ort=x.ort||c.ort||""; x.telefon=x.telefon||c.telefon||""; x.email=x.email||c.email||""; x.ansprechpartner=x.ansprechpartner||c.ansprechpartner||""; }
+  // AKP + Stornoquoten
+  if(o.akp||o.storno){
+    const byFh={};
+    for(const a of Object.values(akpContactsIndex||{})){ if(!a.fh_nr||a.gesperrt_am||!byNr[a.fh_nr]) continue; (byFh[a.fh_nr]=byFh[a.fh_nr]||[]).push(a); }
+    for(const [nr,members] of Object.entries(byFh)){
+      const per=akpGruppeCompute(members).per;
+      byNr[nr].akp=per.map(p=>{
+        const c=members.find(m=>m.nr===p.nr)||{};
+        const st={widerruf:c.storno_widerruf_quote,erstpraemie:c.storno_erstpraemie_quote,wegfall:c.storno_wegfall_quote};
+        const flagged=Object.entries(st).filter(([k,v])=>v!=null&&Number(v)>AKP_STORNO_THRESHOLDS[k]).map(([k])=>k);
+        return {nr:p.nr,name:p.name,lj:p.total,q3:p.q3,st,flagged};
+      }).filter(a=>a.lj>0||o.storno&&a.flagged.length||Object.values(a.st).some(v=>v!=null)).sort((a,b)=>b.lj-a.lj);
+    }
+  }
+  // DG-Ampel (nur Ampel + Tendenz, siehe fh_deckungsgrad_for_many)
+  if(o.dg&&nrs.length){
+    const rows=await betreuungChunks(nrs,400,async part=>{ const {data,error}=await sb.rpc("fh_deckungsgrad_for_many",{p_fh_nrs:part}); if(error) throw error; return data; });
+    for(const d of rows) if(byNr[d.fh_nr]) byNr[d.fh_nr].dg=d;
+  }
+  // Standorte
+  if(o.map&&nrs.length){
+    const geo=await betreuungChunks(nrs,300,async part=>{ const {data,error}=await sb.from("akquise_geo").select("fh_nr,lat,lng,genauigkeit").in("fh_nr",part); if(error) throw error; return data; });
+    for(const g of geo) if(byNr[g.fh_nr]&&g.lat!=null) byNr[g.fh_nr].geo={lat:g.lat,lng:g.lng,gen:g.genauigkeit};
+    const missing=list.filter(x=>!x.geo).map(x=>x.nr).slice(0,180);
+    for(let i=0;i<missing.length;i+=60){
+      try{
+        const res=await betreuungMapCall({action:"geocode",fh_nrs:missing.slice(i,i+60)});
+        for(const g of (res&&res.rows)||[]) if(byNr[g.fh_nr]&&g.lat!=null) byNr[g.fh_nr].geo={lat:g.lat,lng:g.lng,gen:g.genauigkeit};
+      }catch(e){ console.warn("Betreuungsliste: Geocoding",e); break; }
+    }
+  }
+  const cmp={
+    prod:(a,b)=>(b.lj-a.lj)||a.name.localeCompare(b.name,"de"),
+    plz:(a,b)=>String(a.plz).localeCompare(String(b.plz),"de")||a.ort.localeCompare(b.ort,"de")||a.name.localeCompare(b.name,"de"),
+    name:(a,b)=>a.name.localeCompare(b.name,"de"),
+  }[o.sort]||((a,b)=>b.lj-a.lj);
+  if(all) list.sort((a,b)=>a.emp.localeCompare(b.emp,"de")||cmp(a,b)); else list.sort(cmp);
+  list.forEach((x,i)=>x.no=i+1);
+  const emps=[...new Set(list.map(x=>x.emp))];
+  const color={}; emps.forEach((e,i)=>color[e]=BETREUUNG_COLORS[i%BETREUUNG_COLORS.length]);
+  const sumLj=list.reduce((t,x)=>t+(x.lj||0),0);
+  const vjKnown=list.filter(x=>x.vj!=null);
+  const sumVj=vjKnown.length?vjKnown.reduce((t,x)=>t+x.vj,0):null;
+  const q3w=list.filter(x=>x.q3!=null&&x.lj>0), q3Base=q3w.reduce((t,x)=>t+x.lj,0);
+  const q3All=q3Base>0?q3w.reduce((t,x)=>t+x.q3*x.lj,0)/q3Base:null;
+  return {o,list,year,stichtag,all,title:all?"Alle Betreuer":o.betreuer,emps,color,sumLj,sumVj,q3All};
+}
+async function betreuungMapCall(body){
+  const {data:{session}}=await sb.auth.getSession();
+  const res=await fetch(SUPABASE_URL+"/functions/v1/betreuung-map",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token},body:JSON.stringify(body)});
+  const j=await res.json().catch(()=>({}));
+  if(!res.ok) { const e=new Error(j.error||("HTTP "+res.status)); e.code=j.code; throw e; }
+  return j;
+}
+// Web-Mercator (wie Google): Weltpixel bei Zoom z.
+function mercX(lng,z){ return (lng+180)/360*256*Math.pow(2,z); }
+function mercY(lat,z){ const s=Math.sin(lat*Math.PI/180); return (0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*256*Math.pow(2,z); }
+function mercLng(x,z){ return x/(256*Math.pow(2,z))*360-180; }
+function mercLat(y,z){ const n=Math.PI-2*Math.PI*y/(256*Math.pow(2,z)); return 180/Math.PI*Math.atan(0.5*(Math.exp(n)-Math.exp(-n))); }
+// Karte als PNG-DataURL: Google-Hintergrund (Maps Static API über die Edge
+// Function) + selbst gezeichnete, nummerierte Markierungen. Ohne Google
+// (API nicht aktiviert/Fehler) dezenter Hintergrund mit Orientierungsorten.
+async function betreuungRenderMap(data){
+  const pts=data.list.filter(x=>x.geo);
+  if(!pts.length) return {img:null,missing:data.list.length,google:false};
+  const W=640, H=452, SC=2, PAD=34;
+  const lats=pts.map(p=>p.geo.lat), lngs=pts.map(p=>p.geo.lng);
+  const minLat=Math.min(...lats), maxLat=Math.max(...lats), minLng=Math.min(...lngs), maxLng=Math.max(...lngs);
+  let z=13;
+  while(z>3&&((mercX(maxLng,z)-mercX(minLng,z))>W-2*PAD||(mercY(minLat,z)-mercY(maxLat,z))>H-2*PAD)) z--;
+  const cx=(mercX(minLng,z)+mercX(maxLng,z))/2, cy=(mercY(minLat,z)+mercY(maxLat,z))/2;
+  const cLat=mercLat(cy,z), cLng=mercLng(cx,z);
+  const canvas=document.createElement("canvas"); canvas.width=W*SC; canvas.height=H*SC;
+  const g=canvas.getContext("2d");
+  const toPx=(lat,lng)=>[(mercX(lng,z)-cx)*SC+W*SC/2,(mercY(lat,z)-cy)*SC+H*SC/2];
+  let google=false, googleErr=null;
+  try{
+    const r=await betreuungMapCall({action:"staticmap",lat:cLat,lng:cLng,zoom:z,width:W,height:H});
+    const im=new Image();
+    await new Promise((res,rej)=>{ im.onload=res; im.onerror=rej; im.src="data:"+(r.contentType||"image/png")+";base64,"+r.png; });
+    g.drawImage(im,0,0,W*SC,H*SC); google=true;
+  }catch(e){ googleErr=e; }
+  if(!google){
+    g.fillStyle="#EEF4F8"; g.fillRect(0,0,W*SC,H*SC);
+    g.strokeStyle="#DCE7EE"; g.lineWidth=1;
+    for(let x=0;x<W*SC;x+=80){ g.beginPath(); g.moveTo(x,0); g.lineTo(x,H*SC); g.stroke(); }
+    for(let y=0;y<H*SC;y+=80){ g.beginPath(); g.moveTo(0,y); g.lineTo(W*SC,y); g.stroke(); }
+    g.font="600 20px Arial"; g.fillStyle="#5D7284";
+    for(const [n,la,ln] of BETREUUNG_REF_CITIES){
+      const [x,y]=toPx(la,ln); if(x<0||y<0||x>W*SC||y>H*SC) continue;
+      g.beginPath(); g.arc(x,y,5,0,2*Math.PI); g.fill();
+      g.fillText(n,x+9,y-7);
+    }
+  }
+  const r0=pts.length>120?11:pts.length>60?13:15;
+  g.textAlign="center"; g.textBaseline="middle";
+  for(const p of [...pts].reverse()){
+    const [x,y]=toPx(p.geo.lat,p.geo.lng);
+    const lbl=String(p.no), rad=lbl.length>2?r0+4:r0;
+    g.beginPath(); g.arc(x,y,rad,0,2*Math.PI);
+    g.fillStyle=data.all?data.color[p.emp]:"#009FE3"; g.fill();
+    g.lineWidth=3; g.strokeStyle="#fff"; g.stroke();
+    g.fillStyle="#fff"; g.font=`800 ${lbl.length>2?r0-1:r0+1}px Arial`;
+    g.fillText(lbl,x,y+1);
+  }
+  return {img:canvas.toDataURL("image/png"),missing:data.list.length-pts.length,google,googleErr:googleErr&&(googleErr.code||googleErr.message)};
+}
+function betreuungPct(v){ return v!=null?(v*100).toFixed(1).replace(".",",")+" %":"–"; }
+function betreuungDgTxt(a,t){ return a?((a==="rot"?"🔴":a==="gelb"?"🟡":"🟢")+(t?" "+DG_TREND_ARROW[t]:"")):"–"; }
+function betreuungChange(cur,prev){ return prev>0?(cur-prev)/prev:null; }
+function betreuungHeaderHtml(data,sub){
+  const created=fmtNowDateTime();
+  return `<div class="pdf-block" style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #009FE3;padding-bottom:10px;margin-bottom:14px">
+    <div><div style="font-size:11px;font-weight:800;color:#009FE3;text-transform:uppercase;letter-spacing:.5px">Betreuungsliste${sub?" · "+escapeHtml(sub):""}</div>
+      <div style="font-size:22px;font-weight:900;color:#062A3F;margin-top:2px">${escapeHtml(data.title)}</div>
+      <div style="font-size:12px;color:#5D7284;margin-top:2px">${data.list.length} Fachhändler · Produktion ${data.year} bis ${fmtDate(data.stichtag)}</div></div>
+    <div style="font-size:10.5px;color:#5D7284;text-align:right">Wertgarantie Performance Dashboard<br>Erstellt am: ${created}</div>
+  </div>`;
+}
+function betreuungListHtml(data,mapInfo){
+  const {o,list}=data;
+  const kpi=(l,v,sub)=>`<div style="flex:1;background:#F5F9FC;border-radius:10px;padding:10px 14px"><div style="font-size:10px;font-weight:800;color:#5D7284;text-transform:uppercase;letter-spacing:.3px">${l}</div><div style="font-size:19px;font-weight:900;color:#062A3F;margin-top:2px">${v}</div>${sub?`<div style="font-size:10.5px;color:#5D7284">${sub}</div>`:""}</div>`;
+  const chgAll=data.sumVj!=null?betreuungChange(data.sumLj,data.sumVj):null;
+  const chgTxt=c=>c==null?"–":`<span style="color:${c>=0?"#12A150":"#E0234E"};font-weight:800">${c>=0?"+":""}${(c*100).toFixed(1).replace(".",",")} %</span>`;
+  const th="padding:7px 8px;font-size:10px;font-weight:800;color:#fff;background:#062A3F;text-align:right;text-transform:uppercase;letter-spacing:.3px";
+  const td="padding:6px 8px;font-size:11.5px;border-bottom:1px solid #E4EDF3;text-align:right;vertical-align:top";
+  const dgM=dgVisibleMetrics||[];
+  const cols=[`<th style="${th};text-align:center;width:34px">Nr</th>`,`<th style="${th};text-align:left">Fachhändler</th>`,
+    data.all?`<th style="${th};text-align:left">Betreuer</th>`:"",`<th style="${th}">LJ ${data.year}</th>`,
+    o.vj?`<th style="${th}">VJ gl. Zeitraum</th><th style="${th}">Veränd.</th><th style="${th}">VJ gesamt</th>`:"",
+    `<th style="${th}">3 für 2</th>`,
+    o.dg?dgM.map(m=>`<th style="${th};text-align:center">${m.toUpperCase().replace(/(\d)/," $1")}</th>`).join(""):"",
+    o.storno?`<th style="${th};text-align:center">Storno-AKP</th>`:""].join("");
+  const nCols=2+(data.all?1:0)+1+(o.vj?3:0)+1+(o.dg?dgM.length:0)+(o.storno?1:0);
+  const rows=list.map((x,i)=>{
+    const bg=i%2?"background:#FAFCFD;":"";
+    const addr=[x.strasse,[x.plz,x.ort].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+    const contact=[x.telefon&&("Tel. "+x.telefon),x.ansprechpartner].filter(Boolean).join(" · ");
+    const chg=x.vj!=null?betreuungChange(x.lj,x.vj):null;
+    const stFlag=x.akp.filter(a=>a.flagged.length).length;
+    const dot=data.all?`<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${data.color[x.emp]};margin-right:5px"></span>`:"";
+    let html=`<tr style="${bg}"><td style="${td};text-align:center;font-weight:900;color:#009FE3">${x.no}</td>
+      <td style="${td};text-align:left;white-space:normal"><b style="color:#062A3F">${escapeHtml(x.name)}</b> <span style="color:#5D7284;font-size:10.5px">· FH ${escapeHtml(x.nr)}</span>${addr?`<br><span style="color:#5D7284;font-size:10.5px">${escapeHtml(addr)}</span>`:""}${contact?`<br><span style="color:#5D7284;font-size:10.5px">${escapeHtml(contact)}</span>`:""}</td>
+      ${data.all?`<td style="${td};text-align:left;white-space:nowrap">${dot}${escapeHtml(x.emp)}</td>`:""}
+      <td style="${td};font-weight:900;color:#062A3F">${fmt(x.lj||0)}</td>
+      ${o.vj?`<td style="${td}">${x.vj!=null?fmt(x.vj):"–"}</td><td style="${td}">${chgTxt(chg)}</td><td style="${td}">${x.vjGes!=null?fmt(x.vjGes):"–"}</td>`:""}
+      <td style="${td}">${betreuungPct(x.q3)}</td>
+      ${o.dg?dgM.map(m=>`<td style="${td};text-align:center;white-space:nowrap">${x.dg?betreuungDgTxt(x.dg[m+"_ampel"],x.dg[m+"_trend"]):"–"}</td>`).join(""):""}
+      ${o.storno?`<td style="${td};text-align:center">${x.akp.length?(stFlag?`<b style="color:#E0234E">${stFlag} von ${x.akp.length}</b>`:`0 von ${x.akp.length}`):"–"}</td>`:""}
+    </tr>`;
+    if(o.akp&&x.akp.length){
+      const st=a=>o.storno?`<td style="padding:3px 6px;text-align:right;white-space:nowrap">${["widerruf","erstpraemie","wegfall"].map(k=>{ const v=a.st[k]; const bad=a.flagged.includes(k); return `<span style="${bad?"color:#E0234E;font-weight:800":"color:#5D7284"}">${v!=null?betreuungPct(Number(v)):"–"}</span>`; }).join(" / ")}</td>`:"";
+      html+=`<tr style="${bg}"><td style="${td};border-bottom:1px solid #E4EDF3"></td><td colspan="${nCols-1}" style="padding:0 8px 8px;border-bottom:1px solid #E4EDF3">
+        <table style="width:100%;border-collapse:collapse;font-size:10.5px;background:#F5F9FC;border-radius:6px"><thead><tr style="color:#5D7284;font-weight:800">
+          <td style="padding:4px 6px">AKP</td><td style="padding:4px 6px;text-align:right">LJ ${data.year}</td><td style="padding:4px 6px;text-align:right">3 für 2</td>${o.storno?`<td style="padding:4px 6px;text-align:right">Storno Widerruf / Erstprämie / Wegfall</td>`:""}</tr></thead>
+          <tbody>${x.akp.map(a=>`<tr><td style="padding:3px 6px">${escapeHtml(a.name)}</td><td style="padding:3px 6px;text-align:right;font-weight:800">${fmt(a.lj)}</td><td style="padding:3px 6px;text-align:right">${betreuungPct(a.q3)}</td>${st(a)}</tr>`).join("")}</tbody></table></td></tr>`;
+    }
+    return html;
+  }).join("");
+  const sumRow=`<tr style="background:#E6F5FC"><td style="${td};border-top:2px solid #062A3F"></td><td style="${td};text-align:left;font-weight:900;border-top:2px solid #062A3F">Summe (${list.length} FH)</td>${data.all?`<td style="${td};border-top:2px solid #062A3F"></td>`:""}<td style="${td};font-weight:900;border-top:2px solid #062A3F">${fmt(data.sumLj)}</td>${o.vj?`<td style="${td};font-weight:800;border-top:2px solid #062A3F">${data.sumVj!=null?fmt(data.sumVj):"–"}</td><td style="${td};border-top:2px solid #062A3F">${chgTxt(chgAll)}</td><td style="${td};border-top:2px solid #062A3F">${fmt(list.reduce((t,x)=>t+(x.vjGes||0),0))}</td>`:""}<td style="${td};font-weight:800;border-top:2px solid #062A3F">${betreuungPct(data.q3All)}</td>${o.dg?dgM.map(()=>`<td style="${td};border-top:2px solid #062A3F"></td>`).join(""):""}${o.storno?`<td style="${td};border-top:2px solid #062A3F"></td>`:""}</tr>`;
+  let monthlyHtml="";
+  if(o.monthly){
+    const ths=MONTH_LABELS.map(m=>`<th style="${th}">${m}</th>`).join("");
+    const mrows=list.map((x,i)=>{
+      let sum=0;
+      const cells=MONTH_LABELS.map((_,mi)=>{ const v=x.monthly[data.year+"-"+String(mi+1).padStart(2,"0")]; if(v==null) return `<td style="${td};color:#9AA9B5">–</td>`; sum+=v; return `<td style="${td}">${fmt(v)}</td>`; }).join("");
+      return `<tr style="${i%2?"background:#FAFCFD":""}"><td style="${td};text-align:center;font-weight:900;color:#009FE3">${x.no}</td><td style="${td};text-align:left;white-space:normal"><b>${escapeHtml(x.name)}</b></td>${cells}<td style="${td};font-weight:900">${fmt(sum)}</td></tr>`;
+    }).join("");
+    monthlyHtml=`<div class="pdf-block" style="font-size:15px;font-weight:900;color:#062A3F;margin:22px 0 8px">Monatliche Produktion ${data.year}</div>
+      <table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th};text-align:center;width:34px">Nr</th><th style="${th};text-align:left">Fachhändler</th>${ths}<th style="${th}">Summe</th></tr></thead><tbody>${mrows}</tbody></table>`;
+  }
+  const notes=["LJ = Produktion des laufenden Jahres bis zum Stichtag, 3 für 2 = Quote LJ laut Tageseinspielung (nur Händler mit Produktion im aktuellen Report)."];
+  if(o.vj) notes.push("VJ gl. Zeitraum = Vorjahr bis zum selben Stichtag (aus der Einspielung bzw. Monatswerte, laufender Monat anteilig); VJ gesamt = komplettes Vorjahr.");
+  if(o.dg) notes.push("DG-Ampel aus Vertraulichkeitsgründen nur als Ampel mit Tendenz zum Vorjahr (▲/▼/→).");
+  if(o.storno) notes.push(`Storno-AKP = AKP über Schwelle (Widerruf > ${AKP_STORNO_THRESHOLDS.widerruf*100} %, Erstprämie > ${AKP_STORNO_THRESHOLDS.erstpraemie*100} %, Wegfall > ${AKP_STORNO_THRESHOLDS.wegfall*100} %), rot markiert.`);
+  if(mapInfo&&mapInfo.missing) notes.push(`${mapInfo.missing} Händler ohne Standort sind nicht auf der Karte eingezeichnet.`);
+  return `${betreuungHeaderHtml(data)}
+    <div class="pdf-block" style="display:flex;gap:10px;margin-bottom:16px">
+      ${kpi("Fachhändler",fmt(list.length))}
+      ${kpi("Produktion LJ "+data.year,fmt(data.sumLj)+" Stk.")}
+      ${o.vj?kpi("VJ gleicher Zeitraum",data.sumVj!=null?fmt(data.sumVj)+" Stk.":"–",chgAll!=null?"Veränderung "+(chgAll>=0?"+":"")+(chgAll*100).toFixed(1).replace(".",",")+" %":""):""}
+      ${kpi("3 für 2 (gewichtet)",betreuungPct(data.q3All))}
+    </div>
+    <table style="width:100%;border-collapse:collapse"><thead><tr>${cols}</tr></thead><tbody>${rows}${sumRow}</tbody></table>
+    ${monthlyHtml}
+    <div class="pdf-block" style="font-size:9.5px;color:#5D7284;margin-top:12px;line-height:1.45">${notes.map(escapeHtml).join("<br>")}</div>`;
+}
+function betreuungMapPageHtml(data,mapInfo){
+  const legend=data.all?`<div style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:11px">${data.emps.map(e=>`<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${data.color[e]};margin-right:5px;vertical-align:-1px"></span>${escapeHtml(e)}</span>`).join("")}</div>`:"";
+  const note=mapInfo.google?"Kartendaten © Google":"Hintergrundkarte nicht verfügbar (Google „Maps Static API“ im Google-Projekt nicht aktiviert) – Standorte mit Orientierungsorten.";
+  return `${betreuungHeaderHtml(data,"Karte")}
+    ${mapInfo.img?`<div class="pdf-block"><img src="${mapInfo.img}" style="width:760px;max-width:100%;display:block;margin:0 auto;border:1px solid #DCE7EE;border-radius:8px">${legend}
+      <div style="font-size:9.5px;color:#5D7284;margin-top:6px">Nummern = laufende Nummer in der Liste auf den folgenden Seiten. ${escapeHtml(note)}${mapInfo.missing?` · ${mapInfo.missing} Händler ohne Standort.`:""}</div></div>`
+    :`<div class="pdf-block" style="color:#5D7284">Für die ausgewählten Händler sind keine Standorte vorhanden.</div>`}`;
+}
+let betreuungBusy=false;
+async function betreuungPrepare(){
+  const o=betreuungOptions();
+  $("betreuungModal").classList.add("hidden");
+  toast("Betreuungsliste wird zusammengestellt …");
+  const data=await betreuungBuildData(o);
+  if(!data.list.length) throw new Error("Keine Händler für diese Auswahl gefunden.");
+  const mapInfo=o.map?await betreuungRenderMap(data):null;
+  return {data,mapInfo};
+}
+function betreuungFilename(data,ext){ return "Betreuungsliste_"+asciiFilenamePart(data.title)+"_"+iso(new Date())+"."+ext; }
+async function exportBetreuungPdf(){
+  if(betreuungBusy) return;
+  if(!(window.html2canvas&&window.jspdf&&window.jspdf.jsPDF)){ toast("PDF-Modul lädt noch – bitte in 2–3 Sekunden nochmals klicken."); pdfSendTarget=null; return; }
+  betreuungBusy=true;
+  const boxes=[];
+  try{
+    const {data,mapInfo}=await betreuungPrepare();
+    toast("PDF wird erstellt …");
+    const mk=html=>{ const b=document.createElement("div"); b.style.cssText="position:fixed;left:-99999px;top:0;width:1120px;background:#fff;padding:26px;font-family:'Segoe UI',Arial,sans-serif;color:#10202C"; b.innerHTML=html; document.body.appendChild(b); boxes.push(b); return b; };
+    const {jsPDF}=window.jspdf;
+    const pdf=new jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
+    let first=true;
+    if(mapInfo){ const mb=mk(betreuungMapPageHtml(data,mapInfo)); await new Promise(r=>setTimeout(r,60)); await appendBoxPagesToPdf(pdf,mb,false,"a4","landscape"); first=false; }
+    const lb=mk(betreuungListHtml(data,mapInfo));
+    await new Promise(r=>setTimeout(r,30));
+    await appendBoxPagesToPdf(pdf,lb,!first,"a4","landscape");
+    await finalizePdf(pdf,betreuungFilename(data,"pdf"));
+  }catch(e){
+    console.error("exportBetreuungPdf failed:",e);
+    toast("Betreuungsliste fehlgeschlagen: "+(e.message||e));
+    pdfSendTarget=null;
+  }finally{
+    boxes.forEach(b=>b.remove());
+    betreuungBusy=false;
+  }
+}
+function betreuungExcelModel(data,mapInfo){
+  const {o,list}=data;
+  const dgM=dgVisibleMetrics||[];
+  const columns=[{h:"Nr",w:6,f:"int"},{h:"FH-Nr.",w:10,f:"text"},{h:"Fachhändler",w:36,f:"text"},{h:"Straße",w:28,f:"text"},{h:"PLZ",w:8,f:"text"},{h:"Ort",w:20,f:"text"},{h:"Telefon",w:18,f:"text"},{h:"E-Mail",w:30,f:"text"},{h:"Ansprechpartner",w:22,f:"text"},
+    ...(data.all?[{h:"Betreuer",w:22,f:"text"}]:[]),{h:"Produktion LJ "+data.year,w:15,f:"int"},
+    ...(o.vj?[{h:"VJ gleicher Zeitraum",w:15,f:"int"},{h:"Veränderung",w:12,f:"chg"},{h:"VJ gesamt",w:12,f:"int"}]:[]),
+    {h:"3-für-2-Quote (LJ)",w:14,f:"pct"},
+    ...(o.dg?dgM.map(m=>({h:m.toUpperCase()+" (Ampel)",w:12,f:"text",a:"center"})):[]),
+    ...(o.storno?[{h:"AKP über Storno-Schwelle",w:14,f:"text",a:"center"}]:[]),
+    ...(o.map?[{h:"Google Maps",w:40,f:"text"}]:[])];
+  const dgTxt=(a,t)=>a?(a+(t?" "+DG_TREND_ARROW[t]:"")):"";
+  const rows=list.map(x=>[x.no,x.nr,x.name,x.strasse||"",x.plz||"",x.ort||"",x.telefon||"",x.email||"",x.ansprechpartner||"",
+    ...(data.all?[x.emp]:[]),x.lj||0,
+    ...(o.vj?[x.vj,x.vj!=null?betreuungChange(x.lj,x.vj):null,x.vjGes]:[]),
+    x.q3,
+    ...(o.dg?dgM.map(m=>x.dg?dgTxt(x.dg[m+"_ampel"],x.dg[m+"_trend"]):""):[]),
+    ...(o.storno?[x.akp.length?x.akp.filter(a=>a.flagged.length).length+" von "+x.akp.length:""]:[]),
+    ...(o.map?[x.geo?"https://www.google.com/maps/search/?api=1&query="+x.geo.lat.toFixed(6)+","+x.geo.lng.toFixed(6):""]:[])]);
+  const lead=9+(data.all?1:0);
+  const total=["","","Summe ("+list.length+" FH)",...Array(lead-3).fill(""),data.sumLj,
+    ...(o.vj?[data.sumVj,data.sumVj!=null?betreuungChange(data.sumLj,data.sumVj):null,list.reduce((t,x)=>t+(x.vjGes||0),0)]:[]),
+    data.q3All,...(o.dg?dgM.map(()=>""):[]),...(o.storno?[""]:[]),...(o.map?[""]:[])];
+  const sheets=[{name:"Betreuungsliste",heading:"Fachhändler"+(data.all?" (alle Betreuer)":" von "+data.title),columns,rows,total}];
+  if(o.monthly){
+    sheets.push({name:"Monatsproduktion",heading:"Monatliche Produktion "+data.year,
+      columns:[{h:"Nr",w:6,f:"int"},{h:"FH-Nr.",w:10,f:"text"},{h:"Fachhändler",w:34,f:"text"},...MONTH_LABELS.map(m=>({h:m,w:8,f:"int"})),{h:"Summe",w:10,f:"int"}],
+      rows:list.map(x=>{ const vals=MONTH_LABELS.map((_,i)=>{ const v=x.monthly[data.year+"-"+String(i+1).padStart(2,"0")]; return v!=null?v:null; }); return [x.no,x.nr,x.name,...vals,vals.reduce((t,v)=>t+(v||0),0)]; }),
+      total:["","","Summe",...MONTH_LABELS.map((_,i)=>list.reduce((t,x)=>t+(x.monthly[data.year+"-"+String(i+1).padStart(2,"0")]||0),0)),data.sumLj]});
+  }
+  if(o.akp||o.storno){
+    const ar=[];
+    list.forEach(x=>x.akp.forEach(a=>ar.push([x.no,x.nr,x.name,a.name,a.lj,a.q3,...(o.storno?[a.st.widerruf!=null?Number(a.st.widerruf):null,a.st.erstpraemie!=null?Number(a.st.erstpraemie):null,a.st.wegfall!=null?Number(a.st.wegfall):null,a.flagged.length?"ja":""]:[])])));
+    if(ar.length) sheets.push({name:"AKP",heading:"AKP (Aktivpartner) der Fachhändler",
+      columns:[{h:"Nr",w:6,f:"int"},{h:"FH-Nr.",w:10,f:"text"},{h:"Fachhändler",w:32,f:"text"},{h:"AKP",w:28,f:"text"},{h:"Produktion LJ "+data.year,w:14,f:"int"},{h:"3-für-2-Quote",w:13,f:"pct"},
+        ...(o.storno?[{h:"Storno Widerruf",w:13,f:"pct"},{h:"Storno Erstprämie",w:13,f:"pct"},{h:"Storno Wegfall",w:13,f:"pct"},{h:"über Schwelle",w:11,f:"text",a:"center"}]:[])],
+      rows:ar});
+  }
+  const kpis=[{label:"Anzahl Fachhändler",value:list.length,f:"int"},{label:"Produktion LJ "+data.year,value:data.sumLj,f:"int",strong:true}];
+  if(o.vj&&data.sumVj!=null) kpis.push({label:"VJ gleicher Zeitraum",value:data.sumVj,f:"int",chg:betreuungChange(data.sumLj,data.sumVj)});
+  if(data.q3All!=null) kpis.push({label:"3-für-2-Quote (gewichtet)",value:data.q3All,f:"pct"});
+  return {typLabel:"Betreuungsliste",titleVal:data.title,periodTxt:"01.01."+data.year+" – "+fmtDate(data.stichtag),created:fmtNowDateTime(),kpis,sheets,
+    note:"LJ = laufendes Jahr bis Stichtag; VJ gleicher Zeitraum = Vorjahr bis zum selben Stichtag (laufender Monat ggf. anteilig). 3-für-2-Quote = aktueller Wert des laufenden Jahres."+(o.dg?" DG-Ampel nur als Ampel mit Tendenz (vertraulich).":"")+(mapInfo&&mapInfo.missing?" "+mapInfo.missing+" Händler ohne Standort nicht auf der Karte.":""),
+    mapImage:mapInfo&&mapInfo.img?mapInfo.img:null,
+    filename:betreuungFilename(data,"xlsx")};
+}
+async function exportBetreuungExcel(){
+  if(betreuungBusy) return;
+  betreuungBusy=true;
+  try{
+    const {data,mapInfo}=await betreuungPrepare();
+    toast("Excel wird erstellt …");
+    const model=betreuungExcelModel(data,mapInfo);
+    let blob;
+    try{ blob=await renderAuswertungExcelJs(model); }
+    catch(e){ console.warn("ExcelJS nicht verfügbar, schlichte Ausgabe:",e); blob=renderAuswertungSheetJs(model); }
+    await finalizeExcel(blob,model.filename);
+  }catch(e){
+    console.error("exportBetreuungExcel failed:",e);
+    toast("Betreuungsliste fehlgeschlagen: "+(e.message||e));
+    pdfSendTarget=null;
+  }finally{ betreuungBusy=false; }
+}
+// Excel-Gegenstück zu finalizePdf(): Versand per Mail, wenn im
+// Versenden-Dialog ein Ziel gewählt wurde, sonst Download/Teilen.
+async function finalizeExcel(blob,filename){
+  if(pdfSendTarget){
+    const target=pdfSendTarget; pdfSendTarget=null;
+    toast("Excel wird per Mail versendet …");
+    const dataUri=await new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=rej; fr.readAsDataURL(blob); });
+    const senderName=myName||(supaUser&&supaUser.email)||"Wertgarantie Dashboard";
+    const subject="Wertgarantie Dashboard – "+filename.replace(/\.xlsx$/i,"").replace(/_/g," ");
+    const html=target.isOwn
+      ? `<div style="font-family:'Segoe UI',Arial,sans-serif;color:#10202C"><p>Anbei die angeforderte Excel-Datei (${escapeHtml(filename)}).</p></div>`
+      : `<div style="font-family:'Segoe UI',Arial,sans-serif;color:#10202C"><p>Lieber Kunde,</p><p>anbei das gewünschte Dokument.</p><p>Liebe Grüße<br>${escapeHtml(senderName)}</p></div>`;
+    const res=await sendPdfByMail({to:target.to,subject,html,pdfDataUri:dataUri,filename,contentType:XLSX_MIME});
+    if(res&&res.ok) toast("Excel per Mail versendet ✓ ("+target.to+")");
+    else toast("Mailversand fehlgeschlagen: "+((res&&res.error)||"unbekannter Fehler"));
+    return;
+  }
+  if(IS_STANDALONE_APP){ deliverFileInApp(blob,filename,blob.type); return; }
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a"); a.href=url; a.download=filename; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  toast("Excel erstellt ✓ Download gestartet");
+}
+async function toggleBetreuungslisteEnabled(){
+  const on=$("betreuungslisteEnabledChk").checked;
+  betreuungslisteEnabled=on;
+  try{
+    await stSet("betreuungsliste_enabled",on?"1":"0");
+    toast(on?"Betreuungsliste aktiviert ✓ (in den Einstellungen)":"Betreuungsliste deaktiviert");
+  }catch(e){
+    toast("Speichern fehlgeschlagen: "+(e.message||e));
+  }
+}
+
 /* ---------- Events ---------- */
 function pickFiles(){ $("fileInput").click(); }
 $("uploadBtn2").onclick=pickFiles;
@@ -16397,6 +16891,11 @@ $("fhZielEnabledChk").onchange=toggleFhZielEnabled;
 $("fhSearchEnabledChk").onchange=toggleFhSearchEnabled;
 $("akpPeerCompareEnabledChk").onchange=toggleAkpPeerCompareEnabled;
 $("akpDailyEnabledChk").onchange=toggleAkpDailyEnabled;
+$("betreuungslisteEnabledChk").onchange=toggleBetreuungslisteEnabled;
+$("setBetreuungBtn").onclick=openBetreuungModal;
+$("betreuungClose").onclick=()=>$("betreuungModal").classList.add("hidden");
+$("btlPdfBtn").onclick=()=>openPdfTargetChoice(()=>exportBetreuungPdf());
+$("btlExcelBtn").onclick=()=>openPdfTargetChoice(()=>exportBetreuungExcel(),{excel:true});
 $("setAkpDailyChk").onchange=toggleUserAkpDaily;
 $("deckungsgradEnabledChk").onchange=toggleDeckungsgradEnabled;
 $("deckungsgradVisibilityBtn").onclick=openDeckungsgradVisibilityModal;
