@@ -1440,6 +1440,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
         <div><label class="ac-lbl" for="fhBetreuerEdit">Betreuer</label>
           <select id="fhBetreuerEdit"></select>
         </div>
+        <div id="fhGlNeuEditRow" class="hidden"><span class="ac-lbl">Gebietsleiter NEU</span><div class="ac-val" id="fhGlNeuEdit">–</div></div>
         <div><label class="ac-lbl" for="fhHauptzweigEdit">Hauptzweig</label>
           <select id="fhHauptzweigEdit"><option value="">–</option><option value="Akustik">Akustik</option><option value="Grüne Ware">Grüne Ware</option><option value="Industrie">Industrie</option><option value="IT">IT</option><option value="Küchenhandel">Küchenhandel</option><option value="Kundendienst">Kundendienst</option><option value="Makler">Makler</option><option value="Mobilfunk">Mobilfunk</option><option value="Optik">Optik</option><option value="Projekt">Projekt</option><option value="Sonstiges">Sonstiges</option><option value="Uhrenhandel">Uhrenhandel</option><option value="Vollsortiment">Vollsortiment</option></select>
         </div>
@@ -2301,8 +2302,8 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
           <option value="admins">nur Admins</option>
           <option value="all">alle Mitarbeiter</option>
         </select>
-        <button type="button" class="btn btn-ghost" id="glNeuOpenBtn" style="padding:3px 8px;font-size:11px" title="Händler per PLZ/PLZ-Bereich einem Gebietsleiter NEU zuordnen">⚙ PLZ-Zuordnung</button>
       </label>
+      <button type="button" class="btn btn-blue" id="glNeuOpenBtn" style="width:fit-content;padding:8px 14px;font-size:13px;margin:-4px 0 0 24px" title="Händler per PLZ/PLZ-Bereich einem Gebietsleiter NEU zuordnen">🗺️ Gebietsleiter NEU – PLZ-Zuordnung öffnen</button>
       <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;background:var(--panel-2,#F3F7FA);border-radius:8px;padding:8px 12px;width:fit-content" title="Klick auf den eigenen Namen im Header öffnet 'Mein Profil' (Telefon, Adresse/Heimatort, Geburtsdatum).">
         <input type="checkbox" id="mitarbeiterProfilEnabledChk" style="width:17px;height:17px;flex-shrink:0">
         Mitarbeiter-Profil (Klick auf den Namen im Header)
@@ -17571,7 +17572,7 @@ function renderGlNeuSummary(){
   const cnt={}; Object.values(glNeuMap||{}).forEach(e=>cnt[e]=(cnt[e]||0)+1);
   const list=Object.entries(cnt).sort((a,b)=>a[0].localeCompare(b[0],"de"));
   $("glnSummary").innerHTML=list.length?`<table class="akqov-tbl" style="table-layout:auto"><thead><tr><th>Gebietsleiter NEU</th><th class="r">Händler</th></tr></thead><tbody>${list.map(([e,n])=>`<tr><td style="text-align:left;color:var(--ink)">${escapeHtml(e)}</td><td class="r">${fmt(n)}</td></tr>`).join("")}</tbody></table>`
-    :`<div class="empty-note">Noch keine Händler mit Gebietsleiter NEU.</div>`;
+    :`<div class="empty-note">Noch keine Händler mit Gebietsleiter NEU. So geht's: oben PLZ oder PLZ-Bereich eintragen (z.B. 8000-8199), Mitarbeiter wählen und „Kontrollliste anzeigen →“ klicken.</div>`;
 }
 function glNeuBuildPreview(){
   const ranges=parsePlzRanges($("glnPlz").value);
@@ -17631,21 +17632,27 @@ async function glNeuApply(){
 }
 // FH-PopUp: Anzeige bzw. (Admins) Auswahl des Gebietsleiter NEU.
 function renderFhGlNeu(){
-  const row=$("fhGlNeuRow"); if(!row) return;
-  if(!glNeuVisible()){ row.classList.add("hidden"); return; }
-  row.classList.remove("hidden");
+  const vis=glNeuVisible();
+  ["fhGlNeuRow","fhGlNeuEditRow"].forEach(id=>{ const r=$(id); if(r) r.classList.toggle("hidden",!vis); });
+  if(!vis) return;
+  renderFhGlNeuInto("fhGlNeuView","fhGlNeuSel");
+  renderFhGlNeuInto("fhGlNeuEdit","fhGlNeuSelEdit");
+}
+function renderFhGlNeuInto(boxId,selId){
+  const box=$(boxId); if(!box) return;
   const c=fhContactCurrent||{}, nr=fhModalCurrent;
   const cur=c.gl_neu||"";
-  if(myRole!=="admin"){ $("fhGlNeuView").textContent=cur||"–"; return; }
+  if(myRole!=="admin"){ box.textContent=cur||"–"; return; }
   const emps=[...EMPLOYEES].sort((a,b)=>a.localeCompare(b,"de"));
-  $("fhGlNeuView").innerHTML=`<select id="fhGlNeuSel" style="padding:4px 8px;font-size:13px;font-weight:700;border:2px solid var(--line);border-radius:8px;max-width:100%">
+  box.innerHTML=`<select id="${selId}" style="padding:4px 8px;font-size:13px;font-weight:700;border:2px solid var(--line);border-radius:8px;max-width:100%">
     <option value="">– nicht gesetzt –</option>${emps.map(e=>`<option value="${escapeHtml(e)}"${e===cur?" selected":""}>${escapeHtml(e)}</option>`).join("")}${cur&&!emps.includes(cur)?`<option value="${escapeHtml(cur)}" selected>${escapeHtml(cur)}</option>`:""}</select>`;
-  $("fhGlNeuSel").onchange=async()=>{
-    const v=$("fhGlNeuSel").value||null;
+  $(selId).onchange=async()=>{
+    const v=$(selId).value||null;
     try{
       const {error}=await sb.from("fh_contacts").upsert({fh_nr:nr,gl_neu:v,gl_neu_updated_at:new Date().toISOString(),gl_neu_updated_by:supaUser.id},{onConflict:"fh_nr"});
       if(error) throw error;
       if(fhContactCurrent&&fhModalCurrent===nr) fhContactCurrent.gl_neu=v;
+      ["fhGlNeuSel","fhGlNeuSelEdit"].forEach(id=>{ const o=$(id); if(o&&o.id!==selId) o.value=v||""; });
       if(glNeuMap){ if(v) glNeuMap[nr]=v; else delete glNeuMap[nr]; }
       toast("Gebietsleiter NEU gespeichert ✓");
     }catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
