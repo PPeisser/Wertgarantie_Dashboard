@@ -1188,3 +1188,9 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 -- import_backup_contacts, import_restore_contacts nur noch für authenticated
 -- (revoke anon/public); RLS employee_profiles mit (select auth.uid());
 -- Indizes fh_contacts(gl_neu_updated_by), import_backups(created_by).
+
+-- 15.12.2026 Gebietsleiter NEU -> Betreuer (Migration fh_contacts_gl_neu_ab_switch):
+-- fh_contacts.gl_neu_ab date; gl_neu_apply_due() (akq_gl := gl_neu, gl_neu/
+-- gl_neu_ab leeren, wenn gl_neu_ab <= heute Wien); RPC gl_neu_schedule(
+-- p_gl_neu text|null, p_ab date|null) nur Admins; pg_cron 'gl-neu-apply-due'
+-- stündlich (:15).

@@ -1745,6 +1745,19 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
       <div style="font-size:12px;color:var(--muted);margin:8px 0 14px">Mehrere Gebiete mit Komma trennen. Eine kurze Zahl gilt als Bereich: „80“ = 8000–8099. In der Kontrollliste kannst du Ausnahmen abwählen, bevor gespeichert wird.</div>
       <h4 style="margin:4px 0 6px;color:var(--wg-navy);font-size:13px">Aktueller Stand</h4>
       <div id="glnSummary"></div>
+      <h4 style="margin:16px 0 6px;color:var(--wg-navy);font-size:13px">Übernahme auf Betreuer</h4>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Ab dem Stichtag wird der Gebietsleiter NEU als Betreuer eingetragen und das Feld GL NEU danach geleert. Liegt der Stichtag heute oder früher, passiert das sofort.</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <label style="flex:1;min-width:200px;font-weight:700;font-size:13px">Für
+          <select id="glnSwEmp" style="width:100%;margin-top:4px;border:2px solid var(--line);border-radius:10px;padding:9px 10px;font:inherit;font-size:14px;font-weight:600;background:#fff"></select>
+        </label>
+        <label style="min-width:160px;font-weight:700;font-size:13px">Übernahme ab
+          <input type="date" id="glnSwDate" style="font-size:14px;font-weight:700;padding:8px 10px;margin-top:4px">
+        </label>
+        <button class="btn btn-blue" id="glnSwBtn">Übernahme festlegen</button>
+        <button class="btn btn-ghost" id="glnSwCancel">Geplante Übernahme aufheben</button>
+      </div>
+      <div class="error" id="glnSwHint"></div>
     </div>
     <div id="glnStep2" class="hidden">
       <div id="glnPreviewSub" style="font-size:12.5px;color:var(--muted);margin:6px 0 10px"></div>
@@ -16593,7 +16606,11 @@ function openBetreuungModal(){
   const pre=EMPLOYEES.includes(myName)?[myName]:emps;
   const box=$("btlBetreuerList");
   box.innerHTML=`<label style="border-bottom:1px solid var(--line);padding-bottom:6px"><input type="checkbox" id="btlEmpAll" style="${chk}"> Alle Betreuer</label>`+
-    emps.map(e=>`<label><input type="checkbox" class="btl-emp" value="${escapeHtml(e)}" style="${chk}"${pre.includes(e)?" checked":""}> ${escapeHtml(e)}</label>`).join("");
+    emps.map(e=>`<label><input type="checkbox" class="btl-emp" value="${escapeHtml(e)}" style="${chk}"${pre.includes(e)?" checked":""}> ${escapeHtml(e)}</label>`).join("")+
+    // Zusätzliche Gruppen ohne Mitarbeiter (Nutzervorgabe 15.12.2026) -
+    // nicht Teil von "Alle Betreuer", nur einzeln ankreuzbar.
+    `<div style="border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-size:11px;color:var(--muted);font-weight:800">SONSTIGE</div>`+
+    GL_NEU_EXTRA.map(e=>`<label><input type="checkbox" class="btl-extra" value="${escapeHtml(e)}" style="${chk}"> ${escapeHtml(e)}</label>`).join("");
   const sync=()=>{ const all=[...box.querySelectorAll(".btl-emp")]; const n=all.filter(c=>c.checked).length; $("btlEmpAll").checked=n===all.length; $("btlEmpAll").indeterminate=n>0&&n<all.length; };
   $("btlEmpAll").onchange=()=>{ box.querySelectorAll(".btl-emp").forEach(c=>c.checked=$("btlEmpAll").checked); sync(); };
   box.querySelectorAll(".btl-emp").forEach(c=>c.onchange=sync);
@@ -16609,7 +16626,7 @@ function openBetreuungModal(){
 }
 function betreuungOptions(){
   return {
-    betreuer:[...document.querySelectorAll("#btlBetreuerList .btl-emp:checked")].map(c=>c.value),
+    betreuer:[...document.querySelectorAll("#btlBetreuerList .btl-emp:checked, #btlBetreuerList .btl-extra:checked")].map(c=>c.value),
     sort:$("btlSort").value,
     hideEmpty:$("btlHideEmpty").checked,
     akp:$("btlAkp").checked,
@@ -16641,6 +16658,16 @@ function betreuungVjSamePeriod(monthly,year,stichtag){
   }
   return any?sum:null;
 }
+// Rohen Betreuer auf Mitarbeiter bzw. Sonstige-Gruppe abbilden:
+// "Technischer GL"/"Technischer GL CE DE" -> "Technischer GL CE DE",
+// "ohne Zuordnung"/"ohne Betreuung"/leer -> "ohne Betreuung".
+function betreuungGroupOf(raw){
+  const r=String(raw||"").trim();
+  if(!r||/^ohne (betreuung|zuordnung)/i.test(r)) return "ohne Betreuung";
+  if(/^technischer gl/i.test(r)) return "Technischer GL CE DE";
+  if(EMPLOYEES.includes(r)) return r;
+  const m=matchEmployee(r); return m&&EMPLOYEES.includes(m)?m:null;
+}
 async function betreuungBuildData(o){
   if(!EMPLOYEES.length) await loadEmployees();
   if(!fhContactsAllIndex||!Object.keys(fhContactsAllIndex).length) await loadFhContactsIndicesAll();
@@ -16657,8 +16684,8 @@ async function betreuungBuildData(o){
   const everyone=EMPLOYEES.every(e=>sel.has(e));
   const list=[];
   for(const r of fhAllKnownList()){
-    const emp=(glNeu&&glNeu[r.nr])||fhEmpFor(r.nr)||r.emp||null;
-    if(!emp||!EMPLOYEES.includes(emp)) continue;
+    const emp=betreuungGroupOf((glNeu&&glNeu[r.nr])||fhEmpFor(r.nr)||r.emp||(fhContactsAllIndex&&fhContactsAllIndex[r.nr]&&fhContactsAllIndex[r.nr].gl)||null);
+    if(!emp) continue;
     if(!sel.has(emp)) continue;
     const rec=fhContactsAllIndex&&fhContactsAllIndex[r.nr];
     if(rec&&rec.gesperrt_am) continue;
@@ -17568,9 +17595,9 @@ async function openGlNeuModal(){
   try{
     if(!EMPLOYEES.length) await loadEmployees();
     if(!fhContactsAllIndex||!Object.keys(fhContactsAllIndex).length) await loadFhContactsIndicesAll();
-    const rows=await fetchAllRowsParallel("fh_contacts","fh_nr,plz,ort,gl_neu,gesperrt_am,akq_gl");
+    const rows=await fetchAllRowsParallel("fh_contacts","fh_nr,plz,ort,gl_neu,gl_neu_ab,gesperrt_am,akq_gl");
     const byNr={};
-    for(const r of rows){ const nr=resolveFhDup(r.fh_nr); const ex=byNr[nr]||{}; byNr[nr]={nr,plz:ex.plz||r.plz||"",ort:ex.ort||r.ort||"",gl_neu:ex.gl_neu||r.gl_neu||null,gesperrt:ex.gesperrt||!!r.gesperrt_am}; }
+    for(const r of rows){ const nr=resolveFhDup(r.fh_nr); const ex=byNr[nr]||{}; byNr[nr]={nr,plz:ex.plz||r.plz||"",ort:ex.ort||r.ort||"",gl_neu:ex.gl_neu||r.gl_neu||null,gl_neu_ab:ex.gl_neu_ab||r.gl_neu_ab||null,gesperrt:ex.gesperrt||!!r.gesperrt_am}; }
     // PLZ aus der Tageseinspielung ergänzen (Händler ohne Stammdaten-PLZ)
     for(const [nr,f] of Object.entries((state.latest&&state.latest.fh)||{})){ if(FH_DUP_MAP[nr]) continue; const x=byNr[nr]||(byNr[nr]={nr,plz:"",ort:"",gl_neu:null,gesperrt:false}); if(!x.plz&&f.plz) x.plz=f.plz; if(!x.ort&&f.ort) x.ort=f.ort; }
     glNeuRows=Object.values(byNr).filter(x=>!x.gesperrt);
@@ -17587,9 +17614,16 @@ function glNeuActive(nr){
   return Object.entries(pm).some(([k,v])=>(+k.slice(0,4)>=y-1)&&v>0);
 }
 function renderGlNeuSummary(){
-  const cnt={}; Object.values(glNeuMap||{}).forEach(e=>cnt[e]=(cnt[e]||0)+1);
+  const cnt={}, ab={};
+  (glNeuRows||[]).forEach(x=>{ if(!x.gl_neu) return; cnt[x.gl_neu]=(cnt[x.gl_neu]||0)+1; const s=ab[x.gl_neu]||(ab[x.gl_neu]=new Set()); s.add(x.gl_neu_ab||""); });
   const list=Object.entries(cnt).sort((a,b)=>a[0].localeCompare(b[0],"de"));
-  $("glnSummary").innerHTML=list.length?`<table class="akqov-tbl" style="table-layout:auto"><thead><tr><th>Gebietsleiter NEU</th><th class="r">Händler</th></tr></thead><tbody>${list.map(([e,n])=>`<tr><td style="text-align:left;color:var(--ink)">${escapeHtml(e)}</td><td class="r">${fmt(n)}</td></tr>`).join("")}</tbody></table>`
+  const abTxt=e=>{ const d=[...ab[e]].filter(Boolean).sort(); const open=ab[e].has(""); return d.length?d.map(x=>fmtDate(x)).join(", ")+(open?" (teilweise offen)":""):"–"; };
+  if($("glnSwEmp")){
+    $("glnSwEmp").innerHTML=`<option value="">Alle mit Gebietsleiter NEU (${fmt(list.reduce((t,[,n])=>t+n,0))})</option>`+list.map(([e,n])=>`<option value="${escapeHtml(e)}">${escapeHtml(e)} (${fmt(n)})</option>`).join("");
+    if(!$("glnSwDate").value) $("glnSwDate").value=glnTodayLocal();
+    $("glnSwBtn").disabled=$("glnSwCancel").disabled=!list.length;
+  }
+  $("glnSummary").innerHTML=list.length?`<table class="akqov-tbl" style="table-layout:auto"><thead><tr><th>Gebietsleiter NEU</th><th class="r">Händler</th><th class="r">Übernahme ab</th></tr></thead><tbody>${list.map(([e,n])=>`<tr><td style="text-align:left;color:var(--ink)">${escapeHtml(e)}</td><td class="r">${fmt(n)}</td><td class="r">${escapeHtml(abTxt(e))}</td></tr>`).join("")}</tbody></table>`
     :`<div class="empty-note">Noch keine Händler mit Gebietsleiter NEU. So geht's: oben PLZ oder PLZ-Bereich eintragen (z.B. 8000-8199), Mitarbeiter wählen und „Kontrollliste anzeigen →“ klicken.</div>`;
 }
 function glNeuBuildPreview(){
@@ -17649,6 +17683,35 @@ async function glNeuApply(){
   }finally{ $("glnApplyBtn").disabled=false; }
 }
 // FH-PopUp: Anzeige bzw. (Admins) Auswahl des Gebietsleiter NEU.
+// Übernahme GL NEU -> Betreuer (Nutzervorgabe 15.12.2026): Admin legt den
+// Stichtag fest (RPC gl_neu_schedule); fällige Übernahmen führt die DB aus
+// (gl_neu_apply_due, sofort bzw. stündlich per pg_cron).
+function glnTodayLocal(){ const t=new Date(); return new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,10); }
+async function glNeuSwitch(cancel){
+  const emp=$("glnSwEmp").value||null, ab=cancel?null:($("glnSwDate").value||null);
+  $("glnSwHint").textContent="";
+  if(!cancel&&!ab){ $("glnSwHint").textContent="Bitte ein Datum wählen."; return; }
+  const rows=(glNeuRows||[]).filter(x=>x.gl_neu&&(!emp||x.gl_neu===emp));
+  if(!rows.length){ $("glnSwHint").textContent="Keine Händler mit Gebietsleiter NEU."; return; }
+  const wer=emp?`„${emp}“`:"alle Gebietsleiter NEU";
+  const today=glnTodayLocal();
+  const msg=cancel?`Geplante Übernahme für ${wer} (${rows.length} Händler) aufheben?`
+    :`${rows.length} Händler (${wer}): Der Gebietsleiter NEU wird ab ${fmtDate(ab)} als Betreuer eingetragen, danach ist das Feld GL NEU leer.${ab<=today?"\n\nDer Stichtag ist erreicht – die Übernahme erfolgt SOFORT.":""}\n\nFortfahren?`;
+  if(!confirm(msg)) return;
+  $("glnSwBtn").disabled=$("glnSwCancel").disabled=true;
+  try{
+    const {data,error}=await sb.rpc("gl_neu_schedule",{p_gl_neu:emp,p_ab:ab});
+    if(error) throw error;
+    const applied=(data&&data.applied)||0;
+    if(applied){
+      // lokale Caches nachziehen (Betreuer = bisheriger GL NEU)
+      rows.forEach(x=>{ const rec=fhContactsAllIndex&&fhContactsAllIndex[x.nr]; if(rec) rec.gl=x.gl_neu; if(fhAkqIndex&&fhAkqIndex[x.nr]) fhAkqIndex[x.nr].gl=x.gl_neu; });
+      toast(`Übernahme erledigt ✓ ${fmt(applied)} Händler haben jetzt den neuen Betreuer`);
+    }else toast(cancel?"Geplante Übernahme aufgehoben":`Übernahme ab ${fmtDate(ab)} festgelegt ✓ (${fmt((data&&data.scheduled)||0)} Händler)`);
+    await openGlNeuModal();
+  }catch(e){ $("glnSwHint").textContent="Fehlgeschlagen: "+(e.message||e); }
+  finally{ $("glnSwBtn").disabled=$("glnSwCancel").disabled=false; }
+}
 // FH-PopUp (Nutzervorgabe 15.12.2026): Ansicht zeigt GL NEU nur, wenn er
 // gesetzt ist (nur Text). Gesetzt wird er ausschließlich in "Stammdaten
 // bearbeiten" per Häkchen + Auswahl (mit "Speichern") oder automatisch über
@@ -17657,7 +17720,7 @@ function renderFhGlNeu(){
   const vis=glNeuVisible();
   const c=fhContactCurrent||{}, cur=c.gl_neu||"";
   const vRow=$("fhGlNeuRow"); if(vRow) vRow.classList.toggle("hidden",!(vis&&cur));
-  if(vis&&cur) $("fhGlNeuView").textContent=cur;
+  if(vis&&cur) $("fhGlNeuView").textContent=cur+(c.gl_neu_ab?` · übernimmt ab ${fmtDate(c.gl_neu_ab)}`:"");
   const eRow=$("fhGlNeuEditRow"); const canEdit=vis&&myRole==="admin";
   if(eRow) eRow.classList.toggle("hidden",!canEdit);
   if(!canEdit) return;
@@ -17812,6 +17875,8 @@ $("mpClose").onclick=()=>$("myProfileModal").classList.add("hidden");
 $("mpCancel").onclick=()=>$("myProfileModal").classList.add("hidden");
 $("mpSaveBtn").onclick=saveMyProfile;
 $("glNeuScopeSel").onchange=saveGlNeuSettings;
+$("glnSwBtn").onclick=()=>glNeuSwitch(false);
+$("glnSwCancel").onclick=()=>glNeuSwitch(true);
 $("glNeuOpenBtn").onclick=e=>{ e.preventDefault(); openGlNeuModal(); };
 $("glnClose").onclick=()=>$("glNeuModal").classList.add("hidden");
 $("glnPreviewBtn").onclick=glNeuBuildPreview;
