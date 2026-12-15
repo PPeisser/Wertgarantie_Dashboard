@@ -550,8 +550,6 @@ td .betr{font-size:11px;color:var(--muted)}
 #akpModal,#akpContactModal{z-index:65}
 #betreuungModal{z-index:60}
 #glNeuModal{z-index:60}
-.glneu-on{background:#FFF6D6;border:2px solid #F5B700;border-radius:10px;padding:6px 8px;box-shadow:0 0 0 3px rgba(245,183,0,.18)}
-.glneu-badge{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:999px;background:#F5B700;color:#3A2A00;font-size:10.5px;font-weight:800;vertical-align:middle}
 .mp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .mp-grid label{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:12.5px;color:var(--muted)}
 .mp-grid .mp-wide{grid-column:1/-1}
@@ -14927,8 +14925,12 @@ async function saveFhContact(){
   // Ziel nur lesen/speichern, wenn der Bearbeitungsblock (Admin-Freischaltung)
   // überhaupt sichtbar ist - sonst bleibt der bisherige Wert unangetastet.
   const ziel=fhZielEnabled?($("fhZielChk").checked?(parseFloat($("fhZielEdit").value)||null):null):fhContactCurrent.ziel;
+  // Gebietsleiter NEU (nur Admins, nur mit Freigabe) mit den Stammdaten speichern
+  const glNeuSel=(myRole==="admin"&&glNeuVisible())?$("fhGlNeuSelEdit"):null;
+  const glNeuPatch=glNeuSel&&(glNeuSel.value||null)!==(fhContactCurrent.gl_neu||null)
+    ?{gl_neu:glNeuSel.value||null,gl_neu_updated_at:new Date().toISOString(),gl_neu_updated_by:(supaUser&&supaUser.id)||null}:{};
   $("fhSaveBtn").disabled=true;
-  const {error}=await sb.from("fh_contacts").upsert({
+  const {error}=await sb.from("fh_contacts").upsert({...glNeuPatch,
     fh_nr:fhNr,name,strasse,plz,ort,telefon,email,ansprechpartner,ansprechpartner_email,homepage,segmentierung,kooperation,akq_gl,hauptzweig,letzter_besuch,neunwochen_erledigt,club_weiss_mitglied,club_weiss_mitgliedsnummer,sonstige_infos,weitere_zuordnung,filialbetriebe,ziel,
     updated_by:(supaUser&&supaUser.id)||null,updated_at:new Date().toISOString()
   },{onConflict:"fh_nr"});
@@ -14940,6 +14942,7 @@ async function saveFhContact(){
   // ein AKQ-Eintrag existiert, auch fhAkqIndex (Akquiseliste-Betreuer-
   // Anzeigen) - sonst zeigt sich der gerade gesetzte Betreuer erst nach einem
   // Reload (gleiches Muster wie ort/filialbetriebe/weitereZuordnung unten).
+  if("gl_neu" in glNeuPatch){ fhContactCurrent.gl_neu=glNeuPatch.gl_neu; if(glNeuMap){ if(glNeuPatch.gl_neu) glNeuMap[fhNr]=glNeuPatch.gl_neu; else delete glNeuMap[fhNr]; } }
   if(fhAkqIndex[fhNr]) fhAkqIndex[fhNr].gl=akq_gl;
   // fhManualNameIndex live nachziehen (statt erst beim nächsten
   // loadFhContactsIndicesAll-Refresh) - sonst zeigt z.B. das Miete-PopUp den
@@ -17648,31 +17651,18 @@ function renderFhGlNeu(){
   const vis=glNeuVisible();
   ["fhGlNeuRow","fhGlNeuEditRow"].forEach(id=>{ const r=$(id); if(r) r.classList.toggle("hidden",!vis); });
   if(!vis) return;
-  renderFhGlNeuInto("fhGlNeuView","fhGlNeuSel");
-  renderFhGlNeuInto("fhGlNeuEdit","fhGlNeuSelEdit");
-  fhGlNeuHighlight();
+  renderFhGlNeuInto("fhGlNeuView","fhGlNeuSel",true);
+  // Stammdaten bearbeiten: wird mit "Speichern" übernommen (saveFhContact)
+  renderFhGlNeuInto("fhGlNeuEdit","fhGlNeuSelEdit",false);
 }
-// Gesetzter GL NEU leuchtet im FH-PopUp auf (Nutzervorgabe 15.12.2026),
-// mit Hinweis, ob er vom aktuellen Betreuer abweicht.
-function fhGlNeuHighlight(){
-  const c=fhContactCurrent||{}, v=c.gl_neu||"";
-  const betr=c.akq_gl||fhEmpFor(fhModalCurrent)||"";
-  for(const [rowId,boxId] of [["fhGlNeuRow","fhGlNeuView"],["fhGlNeuEditRow","fhGlNeuEdit"]]){
-    const row=$(rowId); if(!row) continue;
-    row.classList.toggle("glneu-on",!!v);
-    const box=$(boxId); if(!box) continue;
-    let b=box.querySelector(".glneu-badge");
-    if(v){ if(!b){ b=document.createElement("span"); b.className="glneu-badge"; box.appendChild(b); } b.textContent=v===betr?"✓ wie bisher":"🗺️ neu zugeteilt"; }
-    else if(b) b.remove();
-  }
-}
-function renderFhGlNeuInto(boxId,selId){
+function renderFhGlNeuInto(boxId,selId,instant){
   const box=$(boxId); if(!box) return;
   const c=fhContactCurrent||{}, nr=fhModalCurrent;
   const cur=c.gl_neu||"";
   if(myRole!=="admin"){ box.textContent=cur||"–"; return; }
   box.innerHTML=`<select id="${selId}" style="padding:4px 8px;font-size:13px;font-weight:700;border:2px solid var(--line);border-radius:8px;max-width:100%">
     <option value="">– nicht gesetzt –</option>${glNeuEmpOptions(cur)}</select>`;
+  if(!instant) return;
   $(selId).onchange=async()=>{
     const v=$(selId).value||null;
     try{
@@ -17680,7 +17670,6 @@ function renderFhGlNeuInto(boxId,selId){
       if(error) throw error;
       if(fhContactCurrent&&fhModalCurrent===nr) fhContactCurrent.gl_neu=v;
       ["fhGlNeuSel","fhGlNeuSelEdit"].forEach(id=>{ const o=$(id); if(o&&o.id!==selId) o.value=v||""; });
-      fhGlNeuHighlight();
       if(glNeuMap){ if(v) glNeuMap[nr]=v; else delete glNeuMap[nr]; }
       toast("Gebietsleiter NEU gespeichert ✓");
     }catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
