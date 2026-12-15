@@ -4385,10 +4385,14 @@ function buildFhContactsIndices(rows){
 // einer Obergrenze von 6 gleichzeitigen Anfragen bleibt der Großteil des
 // Parallel-Gewinns erhalten, ohne die Ausreißer-Spitzen zu erzeugen.
 const FETCH_ALL_ROWS_MAX_CONCURRENCY=6;
+const FETCH_ALL_ORDER_KEY={fh_contacts:"fh_nr"};
 async function fetchAllRowsParallel(table,selectCols,buildQuery){
   const PAGE=1000;
   const mk=(from,to,withCount)=>{
     let q=sb.from(table).select(selectCols,withCount?{count:"exact"}:undefined).range(from,to);
+    // Feste Sortierung, sonst können sich die parallel geladenen Seiten bei
+    // gleichzeitigen Schreibzugriffen überlappen (Zeile doppelt/fehlt).
+    if(FETCH_ALL_ORDER_KEY[table]) q=q.order(FETCH_ALL_ORDER_KEY[table]);
     if(buildQuery) q=buildQuery(q);
     return q;
   };

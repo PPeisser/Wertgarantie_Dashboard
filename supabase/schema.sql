@@ -1182,3 +1182,9 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 -- RLS nur eigene Zeile (Admins lesen alle). RPC employee_home_geo(p_names)
 -- liefert nur Ort + auf 2 Nachkommastellen gerundete Koordinaten (KI-
 -- Zusammenfassung der Betreuungsliste).
+
+-- 15.12.2026 Codecheck (Migration codecheck_20261215_hardening):
+-- RPCs akp_gruppe_rename, fh_deckungsgrad_upsert, fh_sync_letzter_besuch,
+-- import_backup_contacts, import_restore_contacts nur noch für authenticated
+-- (revoke anon/public); RLS employee_profiles mit (select auth.uid());
+-- Indizes fh_contacts(gl_neu_updated_by), import_backups(created_by).
