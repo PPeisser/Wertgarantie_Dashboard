@@ -17516,6 +17516,14 @@ async function saveAkqOverviewSettings(){
    gebündelt über PLZ/PLZ-Bereiche im Admin-Tool mit Kontrollliste (Ausnahmen
    abwählbar). In der Betreuungsliste als Option "Gebietsleiter NEU": dann
    zählt ein Händler zu seinem GL NEU, sonst zu seinem aktuellen Betreuer. */
+// Zusätzliche Zuordnungen ohne Mitarbeiter (Nutzervorgabe 15.12.2026)
+const GL_NEU_EXTRA=["Technischer GL CE DE","ohne Betreuung"];
+function glNeuEmpOptions(cur){
+  const emps=[...EMPLOYEES].sort((a,b)=>a.localeCompare(b,"de"));
+  const o=e=>`<option value="${escapeHtml(e)}"${e===cur?" selected":""}>${escapeHtml(e)}</option>`;
+  const known=new Set([...emps,...GL_NEU_EXTRA]);
+  return `<optgroup label="Mitarbeiter">${emps.map(o).join("")}</optgroup><optgroup label="Sonstige">${GL_NEU_EXTRA.map(o).join("")}</optgroup>`+(cur&&!known.has(cur)?o(cur):"");
+}
 function glNeuVisible(){ return glNeuEnabled&&(glNeuScope==="all"||myRole==="admin"); }
 let glNeuMap=null; // {fh_nr: Mitarbeiter}
 async function loadGlNeuMap(force){
@@ -17541,8 +17549,7 @@ function plzInRanges(plz,ranges){ const n=parseInt(String(plz||"").replace(/\D/g
 let glNeuRows=null, glNeuPreview=[];
 async function openGlNeuModal(){
   if(myRole!=="admin") return;
-  const emps=[...EMPLOYEES].sort((a,b)=>a.localeCompare(b,"de"));
-  $("glnEmp").innerHTML=`<option value="">– Mitarbeiter wählen –</option>`+emps.map(e=>`<option value="${escapeHtml(e)}">${escapeHtml(e)}</option>`).join("")+`<option value="__clear__">– GL NEU entfernen –</option>`;
+  $("glnEmp").innerHTML=`<option value="">– Mitarbeiter wählen –</option>`+glNeuEmpOptions("")+`<option value="__clear__">– GL NEU entfernen –</option>`;
   $("glnHint").textContent="";
   $("glnStep1").classList.remove("hidden"); $("glnStep2").classList.add("hidden");
   $("glNeuModal").classList.remove("hidden");
@@ -17643,9 +17650,8 @@ function renderFhGlNeuInto(boxId,selId){
   const c=fhContactCurrent||{}, nr=fhModalCurrent;
   const cur=c.gl_neu||"";
   if(myRole!=="admin"){ box.textContent=cur||"–"; return; }
-  const emps=[...EMPLOYEES].sort((a,b)=>a.localeCompare(b,"de"));
   box.innerHTML=`<select id="${selId}" style="padding:4px 8px;font-size:13px;font-weight:700;border:2px solid var(--line);border-radius:8px;max-width:100%">
-    <option value="">– nicht gesetzt –</option>${emps.map(e=>`<option value="${escapeHtml(e)}"${e===cur?" selected":""}>${escapeHtml(e)}</option>`).join("")}${cur&&!emps.includes(cur)?`<option value="${escapeHtml(cur)}" selected>${escapeHtml(cur)}</option>`:""}</select>`;
+    <option value="">– nicht gesetzt –</option>${glNeuEmpOptions(cur)}</select>`;
   $(selId).onchange=async()=>{
     const v=$(selId).value||null;
     try{
