@@ -1954,6 +1954,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
         <label><input type="checkbox" id="btlMonthly" style="width:17px;height:17px;flex-shrink:0;margin:0"> Monatliche Produktion</label>
         <label><input type="checkbox" id="btlMap" style="width:17px;height:17px;flex-shrink:0;margin:0"> 🗺️ Karte mit nummerierten Standorten (erste Seite)</label>
         <label style="padding-left:25px;font-weight:600"><input type="checkbox" id="btlMapDetail" checked style="width:17px;height:17px;flex-shrink:0;margin:0"> Detailkarten für dichte Gebiete (z.B. Raum Wien)</label>
+        <label><input type="checkbox" id="btlSummary" style="width:17px;height:17px;flex-shrink:0;margin:0"> 🤖 Zusammenfassung des Gebiets (KI)</label>
         <label id="btlGlNeuRow" class="hidden"><input type="checkbox" id="btlGlNeu" style="width:17px;height:17px;flex-shrink:0;margin:0"> 🗺️ Zuordnung nach Gebietsleiter NEU</label>
         <label><input type="checkbox" id="btlHideEmpty" checked style="width:17px;height:17px;flex-shrink:0;margin:0"> Händler ohne Produktion (LJ und VJ) ausblenden</label>
       </div>
@@ -14066,11 +14067,12 @@ async function renderAuswertungExcelJs(model){
         c.value=(v===""||v==null)?null:v;
         if(col.f!=="text") c.numFmt=EXCEL_NUMFMT[col.f];
         c.font={name:FONT,size:10,color:{argb:(col.f==="chg"&&excelChgColor(v))||(ci===0?NAVY:"FF10202C")},bold:ci===0||col.f==="chg"};
-        c.alignment={vertical:"middle",horizontal:col.a||(col.f==="text"?"left":"right"),indent:col.f==="text"&&!col.a?1:0};
+        c.alignment={vertical:col.wrap?"top":"middle",horizontal:col.a||(col.f==="text"?"left":"right"),indent:col.f==="text"&&!col.a?1:0,wrapText:!!col.wrap};
         c.border={bottom:{style:"thin",color:{argb:LINE}}};
         if(ri%2===1) c.fill={type:"pattern",pattern:"solid",fgColor:{argb:ZEBRA}};
       });
-      row.height=18;
+      const wrapCol=sh.columns.findIndex(c=>c.wrap);
+      row.height=wrapCol>=0?Math.max(18,Math.ceil(String(vals[wrapCol]||"").length/(sh.columns[wrapCol].w*1.1))*15):18;
     });
     const lastData=HR+sh.rows.length;
     if(sh.total){
@@ -16564,6 +16566,7 @@ function betreuungOptions(){
     map:$("btlMap").checked,
     mapDetail:$("btlMapDetail").checked,
     glNeu:glNeuVisible()&&$("btlGlNeu").checked,
+    summary:$("btlSummary").checked,
   };
 }
 async function betreuungChunks(arr,size,fn){
@@ -16587,7 +16590,7 @@ function betreuungVjSamePeriod(monthly,year,stichtag){
 async function betreuungBuildData(o){
   if(!EMPLOYEES.length) await loadEmployees();
   if(!fhContactsAllIndex||!Object.keys(fhContactsAllIndex).length) await loadFhContactsIndicesAll();
-  if((o.akp||o.storno)&&!akpContactsIndex) await loadAkpContactsIndex();
+  if((o.akp||o.storno||o.summary)&&!akpContactsIndex) await loadAkpContactsIndex();
   // Gebietsleiter NEU: Händler zählt zu seinem GL NEU, sonst zum aktuellen
   // Betreuer - wer bei GL NEU auf jemand anderen steht, fällt heraus.
   const glNeu=o.glNeu?await loadGlNeuMap(true):null;
@@ -16615,22 +16618,25 @@ async function betreuungBuildData(o){
     const lj=f&&f.lj!=null?f.lj:ljSum;
     const vj=f&&f.vj!=null?f.vj:betreuungVjSamePeriod(monthly,year,stichtag);
     if(o.hideEmpty&&!lj&&!vjGes) continue;
-    list.push({nr:r.nr,name:r.name||r.nr,ort:r.ort||"",plz:r.plz||"",emp,lj,vj,vjGes:vjAny?vjGes:null,q3:f&&f.q3fuer2!=null?f.q3fuer2:null,monthly,akp:[],dg:null,geo:null});
+    const mm=fhMieteIndex&&fhMieteIndex[r.nr]&&fhMieteIndex[r.nr].monthly;
+    const mieteLj=mm?Object.entries(mm).reduce((t,[k,v])=>+k.slice(0,4)===year?t+(Number(v)||0):t,0):0;
+    list.push({nr:r.nr,name:r.name||r.nr,ort:r.ort||"",plz:r.plz||"",emp,lj,vj,vjGes:vjAny?vjGes:null,q3:f&&f.q3fuer2!=null?f.q3fuer2:null,po:f&&f.poQuote!=null?f.poQuote:null,mieteLj,monthly,akp:[],akpCount:0,akpActive:0,dg:null,geo:null});
   }
   const nrs=list.map(x=>x.nr);
   const byNr={}; list.forEach(x=>byNr[x.nr]=x);
   // Adresse/Kontakt
   const contacts=await betreuungChunks(nrs,200,async part=>{
-    const {data,error}=await sb.from("fh_contacts").select("fh_nr,strasse,plz,ort,telefon,email,ansprechpartner").in("fh_nr",part);
+    const {data,error}=await sb.from("fh_contacts").select("fh_nr,strasse,plz,ort,telefon,email,ansprechpartner,club_weiss_mitglied,segmentierung").in("fh_nr",part);
     if(error) throw error; return data;
   });
-  for(const c of contacts){ const x=byNr[resolveFhDup(c.fh_nr)]; if(!x) continue; x.strasse=x.strasse||c.strasse||""; x.plz=x.plz||c.plz||""; x.ort=x.ort||c.ort||""; x.telefon=x.telefon||c.telefon||""; x.email=x.email||c.email||""; x.ansprechpartner=x.ansprechpartner||c.ansprechpartner||""; }
+  for(const c of contacts){ const x=byNr[resolveFhDup(c.fh_nr)]; if(!x) continue; x.strasse=x.strasse||c.strasse||""; x.plz=x.plz||c.plz||""; x.ort=x.ort||c.ort||""; x.telefon=x.telefon||c.telefon||""; x.email=x.email||c.email||""; x.ansprechpartner=x.ansprechpartner||c.ansprechpartner||""; x.club=x.club||!!c.club_weiss_mitglied; x.seg=x.seg||c.segmentierung||null; }
   // AKP + Stornoquoten
-  if(o.akp||o.storno){
+  if(o.akp||o.storno||o.summary){
     const byFh={};
     for(const a of Object.values(akpContactsIndex||{})){ if(!a.fh_nr||a.gesperrt_am||!byNr[a.fh_nr]) continue; (byFh[a.fh_nr]=byFh[a.fh_nr]||[]).push(a); }
     for(const [nr,members] of Object.entries(byFh)){
       const per=akpGruppeCompute(members).per;
+      byNr[nr].akpCount=per.length; byNr[nr].akpActive=per.filter(p=>p.total>0).length;
       byNr[nr].akp=per.map(p=>{
         const c=members.find(m=>m.nr===p.nr)||{};
         const st={widerruf:c.storno_widerruf_quote,erstpraemie:c.storno_erstpraemie_quote,wegfall:c.storno_wegfall_quote};
@@ -16645,7 +16651,7 @@ async function betreuungBuildData(o){
     for(const d of rows) if(byNr[d.fh_nr]) byNr[d.fh_nr].dg=d;
   }
   // Standorte
-  if(o.map&&nrs.length){
+  if((o.map||o.summary)&&nrs.length){
     const geo=await betreuungChunks(nrs,300,async part=>{ const {data,error}=await sb.from("akquise_geo").select("fh_nr,lat,lng,genauigkeit").in("fh_nr",part); if(error) throw error; return data; });
     for(const g of geo) if(byNr[g.fh_nr]&&g.lat!=null) byNr[g.fh_nr].geo={lat:g.lat,lng:g.lng,gen:g.genauigkeit};
     const missing=list.filter(x=>!x.geo).map(x=>x.nr).slice(0,180);
@@ -16835,7 +16841,7 @@ function betreuungChange(cur,prev){ return prev>0?(cur-prev)/prev:null; }
 function betreuungHeaderHtml(data,sub){
   const created=fmtNowDateTime();
   return `<div class="pdf-block" style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #009FE3;padding-bottom:10px;margin-bottom:14px">
-    <div><div style="font-size:11px;font-weight:800;color:#009FE3;text-transform:uppercase;letter-spacing:.5px">Betreuungsliste${sub?" · "+escapeHtml(sub):""}</div>
+    <div><div style="font-size:11px;font-weight:800;color:#009FE3;letter-spacing:.5px">${escapeHtml(("Betreuungsliste"+(sub?" · "+sub:"")).toUpperCase())}</div>
       <div style="font-size:22px;font-weight:900;color:#062A3F;margin-top:2px">${escapeHtml(data.title)}</div>
       <div style="font-size:12px;color:#5D7284;margin-top:2px">${data.list.length} Fachhändler · Produktion ${data.year} bis ${fmtDate(data.stichtag)}</div></div>
     <div style="font-size:10.5px;color:#5D7284;text-align:right">Wertgarantie Performance Dashboard<br>Erstellt am: ${created}</div>
@@ -16925,6 +16931,121 @@ function betreuungMapPageHtml(data,mapInfo){
       <div style="font-size:9.5px;color:#5D7284;margin-top:4px">${escapeHtml(note)}</div>
     </div>`).join("");
 }
+// ---- KI-Zusammenfassung des Gebiets (Nutzervorgabe 15.12.2026) ----
+// Kennzahlen werden hier exakt berechnet (und im PDF als Tabelle gezeigt);
+// an die KI (Edge Function betreuung-ai-summary, Mistral) gehen nur diese
+// Aggregate - Händler nur als "Nr. X" + Ort, keine Namen.
+function btlKm(a,b){ const R=6371, r=Math.PI/180; const dLa=(b.lat-a.lat)*r, dLn=(b.lng-a.lng)*r; const h=Math.sin(dLa/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLn/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
+function btlHullAreaKm2(pts){
+  if(pts.length<3) return 0;
+  const lat0=pts.reduce((t,p)=>t+p.lat,0)/pts.length;
+  const P=pts.map(p=>[p.lng*111.32*Math.cos(lat0*Math.PI/180),p.lat*110.57]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+  const lo=[],up=[];
+  for(const p of P){ while(lo.length>=2&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0) lo.pop(); lo.push(p); }
+  for(const p of [...P].reverse()){ while(up.length>=2&&cr(up[up.length-2],up[up.length-1],p)<=0) up.pop(); up.push(p); }
+  const h=lo.slice(0,-1).concat(up.slice(0,-1));
+  let a=0; for(let i=0;i<h.length;i++){ const [x1,y1]=h[i],[x2,y2]=h[(i+1)%h.length]; a+=x1*y2-x2*y1; }
+  return Math.abs(a)/2;
+}
+// Bundesland grob aus der PLZ (österreichische Leitzahlen; Grenzfälle wie
+// 24xx/28xx Burgenland oder 99xx Osttirol bewusst vereinfacht).
+function btlBundesland(plz){
+  const p=parseInt(String(plz||"").slice(0,4),10); if(!isFinite(p)||p<1000) return "unbekannt";
+  if(p<2000) return "Wien"; if(p<4000) return "Niederösterreich"; if(p<5000) return "Oberösterreich"; if(p<6000) return "Salzburg";
+  if(p<6700) return "Tirol"; if(p<7000) return "Vorarlberg"; if(p<8000) return "Burgenland"; if(p<9000) return "Steiermark"; if(p<9900) return "Kärnten"; return "Tirol (Osttirol)";
+}
+function betreuungSummaryStats(data){
+  const L=data.list, r1=v=>v==null?null:Math.round(v*10)/10, pct=v=>v==null?null:Math.round(v*1000)/10;
+  const ref=x=>({nr:x.no,ort:x.ort||null,plz:x.plz||null});
+  const sumLj=L.reduce((t,x)=>t+(x.lj||0),0);
+  const vjK=L.filter(x=>x.vj!=null), sumVj=vjK.reduce((t,x)=>t+x.vj,0);
+  const byLj=[...L].sort((a,b)=>(b.lj||0)-(a.lj||0));
+  const ljs=L.map(x=>x.lj||0).sort((a,b)=>a-b);
+  const median=ljs.length?(ljs.length%2?ljs[(ljs.length-1)/2]:(ljs[ljs.length/2-1]+ljs[ljs.length/2])/2):0;
+  const top10=byLj.slice(0,10).reduce((t,x)=>t+(x.lj||0),0);
+  const withDiff=L.filter(x=>x.vj!=null).map(x=>({x,d:(x.lj||0)-x.vj}));
+  const wq=(k)=>{ const a=L.filter(x=>x[k]!=null&&x.lj>0); const b=a.reduce((t,x)=>t+x.lj,0); return b>0?a.reduce((t,x)=>t+x[k]*x.lj,0)/b:null; };
+  const geoPts=L.filter(x=>x.geo&&x.geo.lat>=46.3&&x.geo.lat<=49.1&&x.geo.lng>=9.4&&x.geo.lng<=17.3);
+  let geo=null;
+  if(geoPts.length>=2){
+    const c={lat:geoPts.reduce((t,x)=>t+x.geo.lat,0)/geoPts.length,lng:geoPts.reduce((t,x)=>t+x.geo.lng,0)/geoPts.length};
+    const dC=geoPts.map(x=>({x,d:btlKm(c,x.geo)})).sort((a,b)=>b.d-a.d);
+    let diam=0,da=null,db=null;
+    for(let i=0;i<geoPts.length;i++) for(let j=i+1;j<geoPts.length;j++){ const d=btlKm(geoPts[i].geo,geoPts[j].geo); if(d>diam){ diam=d; da=geoPts[i]; db=geoPts[j]; } }
+    const nn=geoPts.map(x=>{ let m=Infinity; for(const y of geoPts) if(y!==x){ const d=btlKm(x.geo,y.geo); if(d<m) m=d; } return {x,d:m}; });
+    const lats=geoPts.map(x=>x.geo.lat), lngs=geoPts.map(x=>x.geo.lng);
+    geo={mitStandort:geoPts.length,ohneStandort:L.length-geoPts.length,
+      ausdehnungNordSuedKm:r1(btlKm({lat:Math.min(...lats),lng:c.lng},{lat:Math.max(...lats),lng:c.lng})),
+      ausdehnungWestOstKm:r1(btlKm({lat:c.lat,lng:Math.min(...lngs)},{lat:c.lat,lng:Math.max(...lngs)})),
+      flaecheKm2:Math.round(btlHullAreaKm2(geoPts.map(x=>x.geo))),
+      schwerpunktNaechsterOrt:btlNearestCity(geoPts),
+      mittlereDistanzZumSchwerpunktKm:r1(dC.reduce((t,o)=>t+o.d,0)/dC.length),
+      weitesteVomSchwerpunkt:dC.slice(0,3).map(o=>({...ref(o.x),km:r1(o.d)})),
+      groessteDistanzZwischenZweiHaendlernKm:r1(diam),groessteDistanzZwischen:[da&&ref(da),db&&ref(db)],
+      mittlereDistanzZumNaechstenHaendlerKm:r1(nn.reduce((t,o)=>t+o.d,0)/nn.length),
+      abgelegeneHaendler:nn.filter(o=>o.d>25).sort((a,b)=>b.d-a.d).slice(0,5).map(o=>({...ref(o.x),naechsterHaendlerKm:r1(o.d),lj:o.x.lj||0}))};
+  }
+  const bl={}, orte={};
+  L.forEach(x=>{ const k=btlBundesland(x.plz); bl[k]=(bl[k]||0)+1; const o=x.ort||"unbekannt"; if(!orte[o]) orte[o]={ort:o,haendler:0,lj:0}; orte[o].haendler++; orte[o].lj+=x.lj||0; });
+  const seg={}; L.forEach(x=>{ const k=x.seg||"ohne"; seg[k]=(seg[k]||0)+1; });
+  const akpAll=L.reduce((t,x)=>t+(x.akpCount||0),0), akpAct=L.reduce((t,x)=>t+(x.akpActive||0),0);
+  const akpLj=L.reduce((t,x)=>t+x.akp.reduce((u,a)=>u+(a.lj||0),0),0);
+  const dgCnt={};
+  if(data.o.dg) L.forEach(x=>{ if(!x.dg) return; for(const m of ["dg1","dg2","db1","db2"]){ const a=x.dg[m+"_ampel"]; if(a){ dgCnt[m]=dgCnt[m]||{rot:0,gelb:0,gruen:0}; dgCnt[m][a]++; } } });
+  const club=L.filter(x=>x.club);
+  return {
+    gebiet:{anzahlHaendler:L.length,betreuerAnzahl:data.emps.length,zuordnung:data.o.glNeu?"Gebietsleiter NEU":"aktuelle Betreuung",jahr:data.year,stichtag:data.stichtag,
+      haendlerMitProduktionLJ:L.filter(x=>x.lj>0).length,haendlerOhneProduktionLJ:L.filter(x=>!x.lj).length,bundeslaender:bl,
+      topOrte:Object.values(orte).sort((a,b)=>b.haendler-a.haendler||b.lj-a.lj).slice(0,8)},
+    produktion:{ljSumme:sumLj,vjGleicherZeitraum:vjK.length?sumVj:null,veraenderungProzent:sumVj>0?pct((sumLj-sumVj)/sumVj):null,
+      vjGesamt:L.reduce((t,x)=>t+(x.vjGes||0),0),medianJeHaendler:median,durchschnittJeHaendler:L.length?r1(sumLj/L.length):0,
+      anteilTop10Prozent:sumLj>0?pct(top10/sumLj):null,
+      top5:byLj.slice(0,5).map(x=>({...ref(x),lj:x.lj||0,anteilProzent:sumLj>0?pct((x.lj||0)/sumLj):null})),
+      groessteZuwaechse:withDiff.filter(o=>o.d>0).sort((a,b)=>b.d-a.d).slice(0,3).map(o=>({...ref(o.x),lj:o.x.lj||0,vj:o.x.vj,diff:o.d})),
+      groessteRueckgaenge:withDiff.filter(o=>o.d<0).sort((a,b)=>a.d-b.d).slice(0,3).map(o=>({...ref(o.x),lj:o.x.lj||0,vj:o.x.vj,diff:o.d}))},
+    quoten:{dreiFuerZweiGewichtetProzent:pct(wq("q3")),poQuoteGewichtetProzent:pct(wq("po")),haendlerMitQuote:L.filter(x=>x.q3!=null).length,
+      niedrigste3fuer2:L.filter(x=>x.q3!=null&&x.lj>=20).sort((a,b)=>a.q3-b.q3).slice(0,3).map(x=>({...ref(x),prozent:pct(x.q3),lj:x.lj})),
+      niedrigstePO:L.filter(x=>x.po!=null&&x.lj>=20).sort((a,b)=>a.po-b.po).slice(0,3).map(x=>({...ref(x),prozent:pct(x.po),lj:x.lj}))},
+    akp:{anzahl:akpAll,mitProduktionLJ:akpAct,produktionLJ:akpLj,durchschnittJeHaendler:L.length?r1(akpAll/L.length):0,haendlerOhneAkp:L.filter(x=>!x.akpCount).length,
+      akpUeberStornoSchwelle:L.reduce((t,x)=>t+x.akp.filter(a=>a.flagged&&a.flagged.length).length,0)},
+    clubWeiss:{mitglieder:club.length,mieteVertraegeLJ:L.reduce((t,x)=>t+(x.mieteLj||0),0),mitgliederOhneMieteLJ:club.filter(x=>!x.mieteLj).length},
+    segmentierung:seg,
+    dgAmpel:Object.keys(dgCnt).length?dgCnt:null,
+    geografie:geo,
+  };
+}
+async function betreuungAiSummary(stats){
+  const {data:{session}}=await sb.auth.getSession();
+  const res=await fetch(SUPABASE_URL+"/functions/v1/betreuung-ai-summary",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token},body:JSON.stringify({stats})});
+  const j=await res.json().catch(()=>({}));
+  if(!res.ok||!j.report) throw new Error(j.error||("HTTP "+res.status));
+  return j.report;
+}
+function betreuungSummaryHtml(data,sum){
+  const S=sum.stats, n=v=>v==null?"–":fmt(v), p=v=>v==null?"–":String(v).replace(".",",")+" %", km=v=>v==null?"–":String(v).replace(".",",")+" km";
+  const g=S.geografie;
+  const kv=[["Händler",n(S.gebiet.anzahlHaendler)+" ("+n(S.gebiet.haendlerMitProduktionLJ)+" mit Produktion)"],["Produktion LJ "+data.year,n(S.produktion.ljSumme)+" Stk."],
+    ["VJ gleicher Zeitraum",n(S.produktion.vjGleicherZeitraum)+(S.produktion.veraenderungProzent!=null?" ("+(S.produktion.veraenderungProzent>=0?"+":"")+p(S.produktion.veraenderungProzent)+")":"")],
+    ["Anteil Top 10",p(S.produktion.anteilTop10Prozent)],["3 für 2 / PO-Quote",p(S.quoten.dreiFuerZweiGewichtetProzent)+" / "+p(S.quoten.poQuoteGewichtetProzent)],
+    ["AKP",n(S.akp.anzahl)+" ("+n(S.akp.mitProduktionLJ)+" aktiv)"],["Club.Weiss",n(S.clubWeiss.mitglieder)+" Mitglieder · "+n(S.clubWeiss.mieteVertraegeLJ)+" Miete LJ"],
+    ["Ausdehnung",g?km(g.ausdehnungWestOstKm)+" W–O × "+km(g.ausdehnungNordSuedKm)+" N–S":"–"],["Fläche (Hülle)",g?n(g.flaecheKm2)+" km²":"–"],
+    ["Ø Distanz nächster Händler",g?km(g.mittlereDistanzZumNaechstenHaendlerKm):"–"],["Größte Distanz",g?km(g.groessteDistanzZwischenZweiHaendlernKm):"–"]];
+  const kpi=`<div class="pdf-block" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px">${kv.map(([l,v])=>`<div style="background:#F5F9FC;border-radius:8px;padding:8px 10px"><div style="font-size:9.5px;font-weight:800;color:#5D7284;letter-spacing:.3px">${escapeHtml(l.toUpperCase())}</div><div style="font-size:13.5px;font-weight:900;color:#062A3F;margin-top:2px">${escapeHtml(v)}</div></div>`).join("")}</div>`;
+  if(!sum.report) return `<div class="pdf-block">${betreuungHeaderHtml(data,"Zusammenfassung").replace('class="pdf-block" ','')}</div>${kpi}<div class="pdf-block" style="color:#B3324A;font-size:12px">KI-Zusammenfassung nicht verfügbar: ${escapeHtml(sum.error||"unbekannter Fehler")}. Die Kennzahlen oben sind vollständig.</div>`;
+  const R=sum.report, li=a=>(a||[]).map(t=>`<li style="margin:2px 0">${escapeHtml(t)}</li>`).join("");
+  return `<div class="pdf-block">${betreuungHeaderHtml(data,"Zusammenfassung (KI)").replace('class="pdf-block" ','')}</div>
+    ${kpi}
+    <div class="pdf-block" style="background:#E6F5FC;border-left:4px solid #009FE3;border-radius:6px;padding:10px 14px;margin-bottom:12px;font-size:13px;line-height:1.5;color:#062A3F"><b>Kurzfazit:</b> ${escapeHtml(R.kurzfazit||"")}</div>
+    ${(R.abschnitte||[]).map(a=>`<div class="pdf-block" style="margin-bottom:10px"><div style="font-size:13px;font-weight:900;color:#062A3F;margin-bottom:3px">${escapeHtml(a.titel||"")}</div><div style="font-size:12px;line-height:1.5;color:#10202C">${escapeHtml(a.text||"")}</div></div>`).join("")}
+    <div class="pdf-block" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:6px">
+      <div style="border:1px solid #CDEBD8;border-radius:8px;padding:8px 12px"><div style="font-weight:900;color:#12A150;font-size:12.5px">Stärken</div><ul style="margin:4px 0 0 16px;padding:0;font-size:11.5px;line-height:1.45">${li(R.staerken)}</ul></div>
+      <div style="border:1px solid #F5CBD5;border-radius:8px;padding:8px 12px"><div style="font-weight:900;color:#E0234E;font-size:12.5px">Risiken</div><ul style="margin:4px 0 0 16px;padding:0;font-size:11.5px;line-height:1.45">${li(R.risiken)}</ul></div>
+      <div style="border:1px solid #BFE3F5;border-radius:8px;padding:8px 12px"><div style="font-weight:900;color:#0075AC;font-size:12.5px">Empfehlungen</div><ul style="margin:4px 0 0 16px;padding:0;font-size:11.5px;line-height:1.45">${li(R.empfehlungen)}</ul></div>
+    </div>
+    <div class="pdf-block" style="font-size:9.5px;color:#5D7284;margin-top:8px">Text KI-generiert (Mistral) aus den oben berechneten Kennzahlen; an die KI wurden keine Händler- oder Mitarbeiternamen übermittelt, Händler sind über ihre Nr. in der Liste bezeichnet. Distanzen = Luftlinie.</div>`;
+}
+
 let betreuungBusy=false;
 async function betreuungPrepare(){
   const o=betreuungOptions();
@@ -16934,7 +17055,14 @@ async function betreuungPrepare(){
   const data=await betreuungBuildData(o);
   if(!data.list.length) throw new Error("Keine Händler für diese Auswahl gefunden.");
   const mapInfo=o.map?await betreuungRenderMap(data):null;
-  return {data,mapInfo};
+  let summary=null;
+  if(o.summary){
+    toast("KI-Zusammenfassung wird erstellt …");
+    const stats=betreuungSummaryStats(data);
+    summary={stats,report:null,error:null};
+    try{ summary.report=await betreuungAiSummary(stats); }catch(e){ summary.error=e.message||String(e); }
+  }
+  return {data,mapInfo,summary};
 }
 function betreuungFilename(data,ext){ return "Betreuungsliste_"+asciiFilenamePart(data.title)+"_"+iso(new Date())+"."+ext; }
 async function exportBetreuungPdf(){
@@ -16943,13 +17071,14 @@ async function exportBetreuungPdf(){
   betreuungBusy=true;
   const boxes=[];
   try{
-    const {data,mapInfo}=await betreuungPrepare();
+    const {data,mapInfo,summary}=await betreuungPrepare();
     toast("PDF wird erstellt …");
     const mk=html=>{ const b=document.createElement("div"); b.style.cssText="position:fixed;left:-99999px;top:0;width:1120px;background:#fff;padding:26px;font-family:'Segoe UI',Arial,sans-serif;color:#10202C"; b.innerHTML=html; document.body.appendChild(b); boxes.push(b); return b; };
     const {jsPDF}=window.jspdf;
     const pdf=new jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
     let first=true;
     if(mapInfo){ const mb=mk(betreuungMapPageHtml(data,mapInfo)); await new Promise(r=>setTimeout(r,60)); await appendBoxPagesToPdf(pdf,mb,false,"a4","landscape",0.85); first=false; }
+    if(summary){ const sb2=mk(betreuungSummaryHtml(data,summary)); await new Promise(r=>setTimeout(r,30)); await appendBoxPagesToPdf(pdf,sb2,!first,"a4","landscape",0.85); first=false; }
     const lb=mk(betreuungListHtml(data,mapInfo));
     await new Promise(r=>setTimeout(r,30));
     await appendBoxPagesToPdf(pdf,lb,!first,"a4","landscape",data.list.length>150?0.72:0.85);
@@ -17012,9 +17141,18 @@ async function exportBetreuungExcel(){
   if(betreuungBusy) return;
   betreuungBusy=true;
   try{
-    const {data,mapInfo}=await betreuungPrepare();
+    const {data,mapInfo,summary}=await betreuungPrepare();
     toast("Excel wird erstellt …");
     const model=betreuungExcelModel(data,mapInfo);
+    if(summary){
+      const S=summary.stats, R=summary.report;
+      const rows=[["Händler",String(S.gebiet.anzahlHaendler)],["Produktion LJ "+data.year,String(S.produktion.ljSumme)],["VJ gleicher Zeitraum",S.produktion.vjGleicherZeitraum!=null?String(S.produktion.vjGleicherZeitraum)+(S.produktion.veraenderungProzent!=null?" ("+S.produktion.veraenderungProzent+" %)":""):"–"],
+        ["3 für 2 / PO-Quote (gewichtet)",(S.quoten.dreiFuerZweiGewichtetProzent??"–")+" % / "+(S.quoten.poQuoteGewichtetProzent??"–")+" %"],["AKP",S.akp.anzahl+" ("+S.akp.mitProduktionLJ+" aktiv)"],["Club.Weiss",S.clubWeiss.mitglieder+" Mitglieder, "+S.clubWeiss.mieteVertraegeLJ+" Miete LJ"]];
+      if(S.geografie) rows.push(["Ausdehnung",S.geografie.ausdehnungWestOstKm+" km W–O × "+S.geografie.ausdehnungNordSuedKm+" km N–S, Fläche "+S.geografie.flaecheKm2+" km²"],["Distanzen","Ø nächster Händler "+S.geografie.mittlereDistanzZumNaechstenHaendlerKm+" km, größte Distanz "+S.geografie.groessteDistanzZwischenZweiHaendlernKm+" km"]);
+      if(R){ rows.push(["Kurzfazit",R.kurzfazit||""]); (R.abschnitte||[]).forEach(a=>rows.push([a.titel||"",a.text||""])); rows.push(["Stärken",(R.staerken||[]).join(" • ")],["Risiken",(R.risiken||[]).join(" • ")],["Empfehlungen",(R.empfehlungen||[]).join(" • ")]); }
+      else rows.push(["KI-Zusammenfassung","nicht verfügbar: "+(summary.error||"")]);
+      model.sheets.unshift({name:"Zusammenfassung",heading:"Zusammenfassung des Gebiets"+(R?" (KI)":""),columns:[{h:"Bereich",w:30,f:"text"},{h:"Inhalt",w:120,f:"text",wrap:true}],rows});
+    }
     let blob;
     try{ blob=await renderAuswertungExcelJs(model); }
     catch(e){ console.warn("ExcelJS nicht verfügbar, schlichte Ausgabe:",e); blob=renderAuswertungSheetJs(model); }
