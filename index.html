@@ -14927,8 +14927,10 @@ async function saveFhContact(){
   const ziel=fhZielEnabled?($("fhZielChk").checked?(parseFloat($("fhZielEdit").value)||null):null):fhContactCurrent.ziel;
   // Gebietsleiter NEU (nur Admins, nur mit Freigabe) mit den Stammdaten speichern
   const glNeuSel=(myRole==="admin"&&glNeuVisible())?$("fhGlNeuSelEdit"):null;
-  const glNeuPatch=glNeuSel&&(glNeuSel.value||null)!==(fhContactCurrent.gl_neu||null)
-    ?{gl_neu:glNeuSel.value||null,gl_neu_updated_at:new Date().toISOString(),gl_neu_updated_by:(supaUser&&supaUser.id)||null}:{};
+  const glNeuVal=glNeuSel?(($("fhGlNeuChk")&&$("fhGlNeuChk").checked)?(glNeuSel.value||null):null):undefined;
+  if(glNeuSel&&$("fhGlNeuChk").checked&&!glNeuVal){ $("fhSaveHint").textContent="Bitte beim Gebietsleiter NEU einen Namen wählen oder das Häkchen entfernen."; return; }
+  const glNeuPatch=glNeuVal!==undefined&&glNeuVal!==(fhContactCurrent.gl_neu||null)
+    ?{gl_neu:glNeuVal,gl_neu_updated_at:new Date().toISOString(),gl_neu_updated_by:(supaUser&&supaUser.id)||null}:{};
   $("fhSaveBtn").disabled=true;
   const {error}=await sb.from("fh_contacts").upsert({...glNeuPatch,
     fh_nr:fhNr,name,strasse,plz,ort,telefon,email,ansprechpartner,ansprechpartner_email,homepage,segmentierung,kooperation,akq_gl,hauptzweig,letzter_besuch,neunwochen_erledigt,club_weiss_mitglied,club_weiss_mitgliedsnummer,sonstige_infos,weitere_zuordnung,filialbetriebe,ziel,
@@ -17647,33 +17649,21 @@ async function glNeuApply(){
   }finally{ $("glnApplyBtn").disabled=false; }
 }
 // FH-PopUp: Anzeige bzw. (Admins) Auswahl des Gebietsleiter NEU.
+// FH-PopUp (Nutzervorgabe 15.12.2026): Ansicht zeigt GL NEU nur, wenn er
+// gesetzt ist (nur Text). Gesetzt wird er ausschließlich in "Stammdaten
+// bearbeiten" per Häkchen + Auswahl (mit "Speichern") oder automatisch über
+// die PLZ-Zuordnung im Admin-Tool.
 function renderFhGlNeu(){
   const vis=glNeuVisible();
-  ["fhGlNeuRow","fhGlNeuEditRow"].forEach(id=>{ const r=$(id); if(r) r.classList.toggle("hidden",!vis); });
-  if(!vis) return;
-  renderFhGlNeuInto("fhGlNeuView","fhGlNeuSel",true);
-  // Stammdaten bearbeiten: wird mit "Speichern" übernommen (saveFhContact)
-  renderFhGlNeuInto("fhGlNeuEdit","fhGlNeuSelEdit",false);
-}
-function renderFhGlNeuInto(boxId,selId,instant){
-  const box=$(boxId); if(!box) return;
-  const c=fhContactCurrent||{}, nr=fhModalCurrent;
-  const cur=c.gl_neu||"";
-  if(myRole!=="admin"){ box.textContent=cur||"–"; return; }
-  box.innerHTML=`<select id="${selId}" style="padding:4px 8px;font-size:13px;font-weight:700;border:2px solid var(--line);border-radius:8px;max-width:100%">
-    <option value="">– nicht gesetzt –</option>${glNeuEmpOptions(cur)}</select>`;
-  if(!instant) return;
-  $(selId).onchange=async()=>{
-    const v=$(selId).value||null;
-    try{
-      const {error}=await sb.from("fh_contacts").upsert({fh_nr:nr,gl_neu:v,gl_neu_updated_at:new Date().toISOString(),gl_neu_updated_by:supaUser.id},{onConflict:"fh_nr"});
-      if(error) throw error;
-      if(fhContactCurrent&&fhModalCurrent===nr) fhContactCurrent.gl_neu=v;
-      ["fhGlNeuSel","fhGlNeuSelEdit"].forEach(id=>{ const o=$(id); if(o&&o.id!==selId) o.value=v||""; });
-      if(glNeuMap){ if(v) glNeuMap[nr]=v; else delete glNeuMap[nr]; }
-      toast("Gebietsleiter NEU gespeichert ✓");
-    }catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
-  };
+  const c=fhContactCurrent||{}, cur=c.gl_neu||"";
+  const vRow=$("fhGlNeuRow"); if(vRow) vRow.classList.toggle("hidden",!(vis&&cur));
+  if(vis&&cur) $("fhGlNeuView").textContent=cur;
+  const eRow=$("fhGlNeuEditRow"); const canEdit=vis&&myRole==="admin";
+  if(eRow) eRow.classList.toggle("hidden",!canEdit);
+  if(!canEdit) return;
+  $("fhGlNeuEdit").innerHTML=`<label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;cursor:pointer;margin-bottom:6px"><input type="checkbox" id="fhGlNeuChk" style="width:17px!important;height:17px;flex-shrink:0;margin:0"${cur?" checked":""}> Gebietsleiter NEU zuordnen</label>
+    <select id="fhGlNeuSelEdit" class="${cur?"":"hidden"}" style="width:100%"><option value="">– bitte wählen –</option>${glNeuEmpOptions(cur)}</select>`;
+  $("fhGlNeuChk").onchange=()=>{ $("fhGlNeuSelEdit").classList.toggle("hidden",!$("fhGlNeuChk").checked); };
 }
 async function saveGlNeuSettings(){
   glNeuEnabled=$("glNeuEnabledChk").checked;
