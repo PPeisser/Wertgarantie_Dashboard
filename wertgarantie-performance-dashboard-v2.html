@@ -549,6 +549,7 @@ td .betr{font-size:11px;color:var(--muted)}
    entstünde derselbe Bug eine Ebene tiefer. */
 #akpModal,#akpContactModal{z-index:65}
 #betreuungModal{z-index:60}
+#glNeuModal{z-index:60}
 .akqov-tbl{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}
 .akqov-tbl th{text-align:left;font-size:10px;font-weight:800;color:var(--muted);padding:6px 6px;border-bottom:2px solid var(--line);white-space:normal;vertical-align:bottom}
 .akqov-tbl .hname{white-space:normal;overflow:visible;text-overflow:clip;max-width:none;text-align:left}
@@ -1384,6 +1385,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
         <div><span class="ac-lbl">Händlersegmentierung</span><div class="ac-val" style="display:flex;align-items:center;gap:6px"><span id="fhSegmentView">–</span><span id="fhSegmentTrend"></span></div></div>
         <div><span class="ac-lbl">Kooperation</span><div class="ac-val" id="fhKooperationView">–</div></div>
         <div><span class="ac-lbl">Betreuer</span><div class="ac-val" id="fhBetreuerView">–</div></div>
+        <div id="fhGlNeuRow" class="hidden"><span class="ac-lbl">Gebietsleiter NEU</span><div class="ac-val" id="fhGlNeuView">–</div></div>
         <div><span class="ac-lbl">Hauptzweig</span><div class="ac-val" id="fhHauptzweigView">–</div></div>
         <div><span class="ac-lbl">Letzter Besuch</span><div class="ac-val" id="fhBesuchView">–</div></div>
         <div id="fhNaechsterViewRow" class="hidden"><span class="ac-lbl">Nächster Termin</span><div class="ac-val" id="fhNaechsterView">–</div></div>
@@ -1689,6 +1691,43 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
 </div>
 
 <!-- Akquisestaffeln Gesamtauflistung PopUp -->
+<!-- Gebietsleiter NEU: PLZ-Zuordnung mit Kontrollliste (Nutzervorgabe 15.12.2026, nur Admins) -->
+<div class="modal-bg hidden" id="glNeuModal">
+  <div class="modal wide" style="max-width:980px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px">
+      <h3 style="margin:0">🗺️ Gebietsleiter NEU – PLZ-Zuordnung</h3>
+      <button class="btn btn-ghost" id="glnClose" style="padding:7px 12px">✕</button>
+    </div>
+    <div id="glnStep1">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">
+        <label style="flex:1;min-width:220px;font-weight:700;font-size:13px">PLZ / PLZ-Bereich
+          <input type="text" id="glnPlz" placeholder="z.B. 8000-8199, 8230" autocomplete="off" style="font-size:15px;font-weight:700;text-align:left;padding:8px 12px;margin-top:4px">
+        </label>
+        <label style="flex:1;min-width:200px;font-weight:700;font-size:13px">Gebietsleiter NEU
+          <select id="glnEmp" style="width:100%;margin-top:4px;border:2px solid var(--line);border-radius:10px;padding:9px 10px;font:inherit;font-size:14px;font-weight:600;background:#fff"></select>
+        </label>
+        <button class="btn btn-blue" id="glnPreviewBtn">Kontrollliste anzeigen →</button>
+      </div>
+      <div class="btl-opts" style="margin-top:10px">
+        <label><input type="checkbox" id="glnOnlyActive" checked style="width:17px;height:17px;flex-shrink:0;margin:0"> nur aktive Händler (Produktion lfd./Vorjahr oder Akquise) – keine Karteileichen</label>
+        <label><input type="checkbox" id="glnOverwrite" style="width:17px;height:17px;flex-shrink:0;margin:0"> Händler mit bereits gesetztem GL NEU ebenfalls umstellen (sonst in der Liste abgewählt)</label>
+      </div>
+      <div class="error" id="glnHint"></div>
+      <div style="font-size:12px;color:var(--muted);margin:8px 0 14px">Mehrere Gebiete mit Komma trennen. Eine kurze Zahl gilt als Bereich: „80“ = 8000–8099. In der Kontrollliste kannst du Ausnahmen abwählen, bevor gespeichert wird.</div>
+      <h4 style="margin:4px 0 6px;color:var(--wg-navy);font-size:13px">Aktueller Stand</h4>
+      <div id="glnSummary"></div>
+    </div>
+    <div id="glnStep2" class="hidden">
+      <div id="glnPreviewSub" style="font-size:12.5px;color:var(--muted);margin:6px 0 10px"></div>
+      <div id="glnPreviewBody" style="max-height:55vh;overflow:auto"></div>
+      <div class="actions" style="margin-top:12px">
+        <button class="btn btn-ghost" id="glnBackBtn">← Zurück</button>
+        <button class="btn btn-blue" id="glnApplyBtn">✓ Übernehmen</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Akquiseübersicht (Nutzervorgabe 14.12.2026), Header-Button -->
 <div class="modal-bg hidden" id="akqOverviewModal">
   <div class="modal wide" style="max-width:1320px">
@@ -1915,6 +1954,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
         <label><input type="checkbox" id="btlMonthly" style="width:17px;height:17px;flex-shrink:0;margin:0"> Monatliche Produktion</label>
         <label><input type="checkbox" id="btlMap" style="width:17px;height:17px;flex-shrink:0;margin:0"> 🗺️ Karte mit nummerierten Standorten (erste Seite)</label>
         <label style="padding-left:25px;font-weight:600"><input type="checkbox" id="btlMapDetail" checked style="width:17px;height:17px;flex-shrink:0;margin:0"> Detailkarten für dichte Gebiete (z.B. Raum Wien)</label>
+        <label id="btlGlNeuRow" class="hidden"><input type="checkbox" id="btlGlNeu" style="width:17px;height:17px;flex-shrink:0;margin:0"> 🗺️ Zuordnung nach Gebietsleiter NEU</label>
         <label><input type="checkbox" id="btlHideEmpty" checked style="width:17px;height:17px;flex-shrink:0;margin:0"> Händler ohne Produktion (LJ und VJ) ausblenden</label>
       </div>
       <div class="error" id="btlHint"></div>
@@ -2224,6 +2264,15 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
           <option value="admins">nur Admins</option>
           <option value="all">alle Mitarbeiter</option>
         </select>
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;background:var(--panel-2,#F3F7FA);border-radius:8px;padding:8px 12px;width:fit-content;flex-wrap:wrap" title="Geplante neue Gebietszuordnung: Feld im FH-PopUp, PLZ-Zuordnung mit Kontrollliste, Option in der Betreuungsliste.">
+        <input type="checkbox" id="glNeuEnabledChk" style="width:17px;height:17px;flex-shrink:0">
+        Gebietsleiter NEU – sichtbar für
+        <select id="glNeuScopeSel" style="padding:4px 8px;font-size:12.5px;font-weight:700;width:auto">
+          <option value="admins">nur Admins</option>
+          <option value="all">alle Mitarbeiter</option>
+        </select>
+        <button type="button" class="btn btn-ghost" id="glNeuOpenBtn" style="padding:3px 8px;font-size:11px" title="Händler per PLZ/PLZ-Bereich einem Gebietsleiter NEU zuordnen">⚙ PLZ-Zuordnung</button>
       </label>
       <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;background:var(--panel-2,#F3F7FA);border-radius:8px;padding:8px 12px;width:fit-content">
         <input type="checkbox" id="deckungsgradEnabledChk" style="width:17px;height:17px;flex-shrink:0">
@@ -2793,6 +2842,9 @@ let betreuungslisteEnabled = false;
 // dashboard_kv "akq_overview_enabled" + Sichtbarkeit "akq_overview_scope"
 // ("admins" = nur Admins, "all" = alle Mitarbeiter). Standard: aus/Admins.
 let akqOverviewEnabled = false, akqOverviewScope = "admins";
+// Gebietsleiter NEU (Nutzervorgabe 15.12.2026): Admin-Schalter
+// dashboard_kv "gl_neu_enabled" + Sichtbarkeit "gl_neu_scope". Standard aus.
+let glNeuEnabled = false, glNeuScope = "admins";
 // Zeitraum (Kalenderjahre inkl. laufendem Jahr) ohne Produktion, ab dem ein
 // FH/AKP in der Karteileichen-Review-Liste (Admin-Panel, DSGVO-Befund N-2)
 // als Kandidat auftaucht (dashboard_kv-Key "karteileichen_jahre") - rein ein
@@ -3528,6 +3580,8 @@ function openAdminModal(){
   $("betreuungslisteEnabledChk").checked=betreuungslisteEnabled;
   $("akqOverviewEnabledChk").checked=akqOverviewEnabled;
   $("akqOverviewScopeSel").value=akqOverviewScope;
+  $("glNeuEnabledChk").checked=glNeuEnabled;
+  $("glNeuScopeSel").value=glNeuScope;
   $("deckungsgradEnabledChk").checked=deckungsgradEnabled;
   $("empRankingEnabledChk").checked=empRankingEnabled;
   $("stornoquotenEnabledChk").checked=stornoquotenEnabled;
@@ -8874,7 +8928,7 @@ async function loadAll(){
     "wg-state","wg-goals","performance_dialog_enabled","performance_dialog_admin_enabled",
     "chefgespraech_enabled","kooperationsgespraech_enabled","auswertung_enabled","fh_ziel_enabled",
     "auswertung_send_employee_allowed","auswertung_send_external_allowed",
-    "fh_search_enabled","akp_peer_compare_enabled","akp_daily_enabled","betreuungsliste_enabled","akq_overview_enabled","akq_overview_scope","karteileichen_jahre","karteileichen_review_fh",
+    "fh_search_enabled","akp_peer_compare_enabled","akp_daily_enabled","betreuungsliste_enabled","akq_overview_enabled","akq_overview_scope","gl_neu_enabled","gl_neu_scope","karteileichen_jahre","karteileichen_review_fh",
     "karteileichen_review_akp","deckungsgrad_enabled","deckungsgrad_visible_metrics",
     "emp_ranking_enabled","stornoquoten_enabled","miete_last_import","akq_import_notify_enabled",
     "perf_ergaenzungen_enabled","akquisequote_at_enabled","neunwochen_all_enabled","trainerbetreuung_enabled"
@@ -8895,6 +8949,8 @@ async function loadAll(){
   betreuungslisteEnabled=kv["betreuungsliste_enabled"]==="1";
   akqOverviewEnabled=kv["akq_overview_enabled"]==="1";
   akqOverviewScope=kv["akq_overview_scope"]==="all"?"all":"admins";
+  glNeuEnabled=kv["gl_neu_enabled"]==="1";
+  glNeuScope=kv["gl_neu_scope"]==="all"?"all":"admins";
   karteileichenJahre=parseInt(kv["karteileichen_jahre"])||3;
   try{ const r=kv["karteileichen_review_fh"]; fhKarteileichenReview=r?JSON.parse(r):null; }catch(e){}
   try{ const r=kv["karteileichen_review_akp"]; akpKarteileichenReview=r?JSON.parse(r):null; }catch(e){}
@@ -10674,6 +10730,7 @@ function renderFhContactView(){
   $("fhSegmentTrend").innerHTML=segTrend?`<span style="color:${DG_TREND_COLOR[segTrend]};font-weight:800;font-size:13px" title="${segTrend==="gleich"?"unverändert zum Vormonat":segTrend+" als Vormonat"}">${DG_TREND_ARROW[segTrend]}</span>`:"";
   $("fhKooperationView").textContent=c.kooperation||"–";
   $("fhBetreuerView").textContent=c.akq_gl||"–";
+  renderFhGlNeu();
   $("fhHauptzweigView").textContent=c.hauptzweig||"–";
   // Neue Produktionsauswertung (ab 13.11.2026): Termine je Händler aus
   // FH_Liste (bzw. AKQ-Liste für reine Akquisekunden). "Letzter Besuch" ist
@@ -16487,6 +16544,8 @@ function openBetreuungModal(){
   sync();
   $("btlDgRow").classList.toggle("hidden",!deckungsgradEnabled);
   $("btlStornoRow").classList.toggle("hidden",!stornoquotenEnabled);
+  $("btlGlNeuRow").classList.toggle("hidden",!glNeuVisible());
+  if(!glNeuVisible()) $("btlGlNeu").checked=false;
   if(!deckungsgradEnabled) $("btlDg").checked=false;
   if(!stornoquotenEnabled) $("btlStorno").checked=false;
   $("btlHint").textContent="";
@@ -16504,6 +16563,7 @@ function betreuungOptions(){
     monthly:$("btlMonthly").checked,
     map:$("btlMap").checked,
     mapDetail:$("btlMapDetail").checked,
+    glNeu:glNeuVisible()&&$("btlGlNeu").checked,
   };
 }
 async function betreuungChunks(arr,size,fn){
@@ -16528,6 +16588,9 @@ async function betreuungBuildData(o){
   if(!EMPLOYEES.length) await loadEmployees();
   if(!fhContactsAllIndex||!Object.keys(fhContactsAllIndex).length) await loadFhContactsIndicesAll();
   if((o.akp||o.storno)&&!akpContactsIndex) await loadAkpContactsIndex();
+  // Gebietsleiter NEU: Händler zählt zu seinem GL NEU, sonst zum aktuellen
+  // Betreuer - wer bei GL NEU auf jemand anderen steht, fällt heraus.
+  const glNeu=o.glNeu?await loadGlNeuMap(true):null;
   const s=state.latest||{};
   const year=+(s.jahr||new Date().getFullYear());
   const stichtag=s.vortag||iso(new Date());
@@ -16537,7 +16600,7 @@ async function betreuungBuildData(o){
   const everyone=EMPLOYEES.every(e=>sel.has(e));
   const list=[];
   for(const r of fhAllKnownList()){
-    const emp=fhEmpFor(r.nr)||r.emp||null;
+    const emp=(glNeu&&glNeu[r.nr])||fhEmpFor(r.nr)||r.emp||null;
     if(!emp||!EMPLOYEES.includes(emp)) continue;
     if(!sel.has(emp)) continue;
     const rec=fhContactsAllIndex&&fhContactsAllIndex[r.nr];
@@ -16609,7 +16672,7 @@ async function betreuungBuildData(o){
   const q3All=q3Base>0?q3w.reduce((t,x)=>t+x.q3*x.lj,0)/q3Base:null;
   const selNames=[...sel].sort((a,b)=>a.localeCompare(b,"de"));
   const title=everyone?"Alle Betreuer":selNames.length===1?selNames[0]:selNames.length<=3?selNames.join(", "):selNames.length+" Betreuer";
-  return {o,list,year,stichtag,all,title,emps,color,sumLj,sumVj,q3All};
+  return {o,list,year,stichtag,all,title:title+(o.glNeu?" (GL NEU)":""),emps,color,sumLj,sumVj,q3All};
 }
 async function betreuungMapCall(body){
   const {data:{session}}=await sb.auth.getSession();
@@ -17244,6 +17307,159 @@ async function saveAkqOverviewSettings(){
   }catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
 }
 
+/* ---------- Gebietsleiter NEU (Nutzervorgabe 15.12.2026) ----------
+   Geplante neue Gebietszuordnung je Händler (fh_contacts.gl_neu), nur mit
+   Admin-Freigabe (dashboard_kv gl_neu_enabled, Sichtbarkeit gl_neu_scope
+   "admins"|"all"). Setzen dürfen nur Admins: einzeln im FH-PopUp oder
+   gebündelt über PLZ/PLZ-Bereiche im Admin-Tool mit Kontrollliste (Ausnahmen
+   abwählbar). In der Betreuungsliste als Option "Gebietsleiter NEU": dann
+   zählt ein Händler zu seinem GL NEU, sonst zu seinem aktuellen Betreuer. */
+function glNeuVisible(){ return glNeuEnabled&&(glNeuScope==="all"||myRole==="admin"); }
+let glNeuMap=null; // {fh_nr: Mitarbeiter}
+async function loadGlNeuMap(force){
+  if(glNeuMap&&!force) return glNeuMap;
+  const rows=await fetchAllRowsParallel("fh_contacts","fh_nr,gl_neu",q=>q.not("gl_neu","is",null));
+  const m={}; for(const r of rows) if(r.gl_neu) m[resolveFhDup(r.fh_nr)]=r.gl_neu;
+  glNeuMap=m; return m;
+}
+// "8000-8199, 8230, 9" -> [[8000,8199],[8230,8230],[9000,9999]] (eine kurze
+// Zahl gilt als Präfix: "80" = 8000-8099).
+function parsePlzRanges(txt){
+  const out=[];
+  for(const part of String(txt||"").split(/[,;\s]+/).filter(Boolean)){
+    const m=/^(\d{1,4})(?:\s*-\s*(\d{1,4}))?$/.exec(part);
+    if(!m) return null;
+    const lo=m[1], hi=m[2]||null;
+    if(hi) out.push([+lo.padEnd(4,"0"),+hi.padEnd(4,"9")]);
+    else out.push([+lo.padEnd(4,"0"),+lo.padEnd(4,"9")]);
+  }
+  return out.length?out:null;
+}
+function plzInRanges(plz,ranges){ const n=parseInt(String(plz||"").replace(/\D/g,"").slice(0,4),10); return isFinite(n)&&ranges.some(([a,b])=>n>=a&&n<=b); }
+let glNeuRows=null, glNeuPreview=[];
+async function openGlNeuModal(){
+  if(myRole!=="admin") return;
+  const emps=[...EMPLOYEES].sort((a,b)=>a.localeCompare(b,"de"));
+  $("glnEmp").innerHTML=`<option value="">– Mitarbeiter wählen –</option>`+emps.map(e=>`<option value="${escapeHtml(e)}">${escapeHtml(e)}</option>`).join("")+`<option value="__clear__">– GL NEU entfernen –</option>`;
+  $("glnHint").textContent="";
+  $("glnStep1").classList.remove("hidden"); $("glnStep2").classList.add("hidden");
+  $("glNeuModal").classList.remove("hidden");
+  $("glnSummary").innerHTML=`<div class="empty-note">Lädt …</div>`;
+  try{
+    if(!EMPLOYEES.length) await loadEmployees();
+    if(!fhContactsAllIndex||!Object.keys(fhContactsAllIndex).length) await loadFhContactsIndicesAll();
+    const rows=await fetchAllRowsParallel("fh_contacts","fh_nr,plz,ort,gl_neu,gesperrt_am,akq_gl");
+    const byNr={};
+    for(const r of rows){ const nr=resolveFhDup(r.fh_nr); const ex=byNr[nr]||{}; byNr[nr]={nr,plz:ex.plz||r.plz||"",ort:ex.ort||r.ort||"",gl_neu:ex.gl_neu||r.gl_neu||null,gesperrt:ex.gesperrt||!!r.gesperrt_am}; }
+    // PLZ aus der Tageseinspielung ergänzen (Händler ohne Stammdaten-PLZ)
+    for(const [nr,f] of Object.entries((state.latest&&state.latest.fh)||{})){ if(FH_DUP_MAP[nr]) continue; const x=byNr[nr]||(byNr[nr]={nr,plz:"",ort:"",gl_neu:null,gesperrt:false}); if(!x.plz&&f.plz) x.plz=f.plz; if(!x.ort&&f.ort) x.ort=f.ort; }
+    glNeuRows=Object.values(byNr).filter(x=>!x.gesperrt);
+    glNeuMap={}; glNeuRows.forEach(x=>{ if(x.gl_neu) glNeuMap[x.nr]=x.gl_neu; });
+    renderGlNeuSummary();
+  }catch(e){ $("glnSummary").innerHTML=`<div class="error">Laden fehlgeschlagen: ${escapeHtml(e.message||String(e))}</div>`; }
+}
+function glNeuActive(nr){
+  // "aktiv" = Produktion im laufenden oder Vorjahr bzw. Akquisehändler
+  const s=state.latest||{}; if(s.fh&&s.fh[nr]) return true;
+  if(fhAkqIndex&&fhAkqIndex[nr]) return true;
+  const pm=fhContactsBulkIndex&&fhContactsBulkIndex[nr]; if(!pm) return false;
+  const y=+(s.jahr||new Date().getFullYear());
+  return Object.entries(pm).some(([k,v])=>(+k.slice(0,4)>=y-1)&&v>0);
+}
+function renderGlNeuSummary(){
+  const cnt={}; Object.values(glNeuMap||{}).forEach(e=>cnt[e]=(cnt[e]||0)+1);
+  const list=Object.entries(cnt).sort((a,b)=>a[0].localeCompare(b[0],"de"));
+  $("glnSummary").innerHTML=list.length?`<table class="akqov-tbl" style="table-layout:auto"><thead><tr><th>Gebietsleiter NEU</th><th class="r">Händler</th></tr></thead><tbody>${list.map(([e,n])=>`<tr><td style="text-align:left;color:var(--ink)">${escapeHtml(e)}</td><td class="r">${fmt(n)}</td></tr>`).join("")}</tbody></table>`
+    :`<div class="empty-note">Noch keine Händler mit Gebietsleiter NEU.</div>`;
+}
+function glNeuBuildPreview(){
+  const ranges=parsePlzRanges($("glnPlz").value);
+  const emp=$("glnEmp").value;
+  if(!ranges){ $("glnHint").textContent="Bitte PLZ oder PLZ-Bereich angeben, z.B. 8000-8199 oder 8010, 8020."; return; }
+  if(!emp){ $("glnHint").textContent="Bitte einen Mitarbeiter wählen."; return; }
+  if(!glNeuRows){ $("glnHint").textContent="Daten werden noch geladen …"; return; }
+  $("glnHint").textContent="";
+  const onlyActive=$("glnOnlyActive").checked, overwrite=$("glnOverwrite").checked;
+  const target=emp==="__clear__"?null:emp;
+  glNeuPreview=glNeuRows.filter(x=>plzInRanges(x.plz,ranges)&&(!onlyActive||glNeuActive(x.nr))).map(x=>{
+    const no=fhResolveNameOrt(x.nr);
+    const cur=fhEmpFor(x.nr)||"";
+    const same=(x.gl_neu||null)===target;
+    return {...x,name:no.name||x.nr,ort:x.ort||no.ort||"",cur,target,checked:!same&&(overwrite||!x.gl_neu||target===null)};
+  }).sort((a,b)=>String(a.plz).localeCompare(String(b.plz))||a.name.localeCompare(b.name,"de"));
+  renderGlNeuPreview();
+  $("glnStep1").classList.add("hidden"); $("glnStep2").classList.remove("hidden");
+}
+function renderGlNeuPreview(){
+  const tgt=$("glnEmp").value==="__clear__"?"– entfernen –":$("glnEmp").value;
+  const n=glNeuPreview.filter(x=>x.checked).length;
+  $("glnPreviewSub").textContent=`${glNeuPreview.length} Händler im PLZ-Gebiet ${$("glnPlz").value.trim()} → Gebietsleiter NEU: ${tgt} · ${n} ausgewählt`;
+  $("glnApplyBtn").textContent=`✓ Übernehmen (${n})`;
+  $("glnApplyBtn").disabled=!n;
+  $("glnPreviewBody").innerHTML=glNeuPreview.length?`<table class="akqov-tbl"><colgroup><col style="width:5%"><col style="width:9%"><col style="width:30%"><col style="width:16%"><col style="width:18%"><col style="width:22%"></colgroup>
+    <thead><tr><th style="text-align:center"><input type="checkbox" id="glnAll" style="width:16px;height:16px;margin:0"${n===glNeuPreview.length?" checked":""}></th><th>PLZ</th><th>Fachhändler</th><th>Betreuer aktuell</th><th>GL NEU bisher</th><th>GL NEU danach</th></tr></thead>
+    <tbody>${glNeuPreview.map((x,i)=>`<tr${x.checked?"":` style="opacity:.55"`}><td style="text-align:center"><input type="checkbox" class="gln-row" data-i="${i}" style="width:16px;height:16px;margin:0"${x.checked?" checked":""}></td>
+      <td style="color:var(--ink);font-weight:700;text-align:left">${escapeHtml(x.plz||"–")}</td>
+      <td style="text-align:left;color:var(--ink)"><b>${escapeHtml(x.name)}</b><br><span class="betr">FH ${escapeHtml(x.nr)}${x.ort?" · "+escapeHtml(x.ort):""}</span></td>
+      <td style="text-align:left">${escapeHtml(x.cur||"–")}</td>
+      <td style="text-align:left">${escapeHtml(x.gl_neu||"–")}</td>
+      <td style="text-align:left;font-weight:800;color:${x.checked?"var(--wg-blue)":"var(--muted)"}">${x.checked?escapeHtml(x.target||"– (entfernt)"):escapeHtml(x.gl_neu||"–")+" (bleibt)"}</td></tr>`).join("")}</tbody></table>`
+    :`<div class="empty-note">Keine Händler mit dieser PLZ gefunden.</div>`;
+  const all=$("glnAll");
+  if(all) all.onchange=()=>{ glNeuPreview.forEach(x=>x.checked=all.checked); renderGlNeuPreview(); };
+  document.querySelectorAll("#glnPreviewBody .gln-row").forEach(c=>c.onchange=()=>{ glNeuPreview[+c.dataset.i].checked=c.checked; renderGlNeuPreview(); });
+}
+async function glNeuApply(){
+  const sel=glNeuPreview.filter(x=>x.checked);
+  if(!sel.length) return;
+  $("glnApplyBtn").disabled=true;
+  try{
+    const now=new Date().toISOString();
+    for(let i=0;i<sel.length;i+=400){
+      const chunk=sel.slice(i,i+400).map(x=>({fh_nr:x.nr,gl_neu:x.target,gl_neu_updated_at:now,gl_neu_updated_by:supaUser.id}));
+      const {error}=await sb.from("fh_contacts").upsert(chunk,{onConflict:"fh_nr"});
+      if(error) throw error;
+    }
+    sel.forEach(x=>{ const r=glNeuRows.find(y=>y.nr===x.nr); if(r) r.gl_neu=x.target; if(x.target) glNeuMap[x.nr]=x.target; else delete glNeuMap[x.nr]; });
+    toast(`Gebietsleiter NEU gespeichert ✓ ${fmt(sel.length)} Händler`);
+    renderGlNeuSummary();
+    $("glnStep2").classList.add("hidden"); $("glnStep1").classList.remove("hidden");
+  }catch(e){
+    toast("Speichern fehlgeschlagen: "+(e.message||e));
+  }finally{ $("glnApplyBtn").disabled=false; }
+}
+// FH-PopUp: Anzeige bzw. (Admins) Auswahl des Gebietsleiter NEU.
+function renderFhGlNeu(){
+  const row=$("fhGlNeuRow"); if(!row) return;
+  if(!glNeuVisible()){ row.classList.add("hidden"); return; }
+  row.classList.remove("hidden");
+  const c=fhContactCurrent||{}, nr=fhModalCurrent;
+  const cur=c.gl_neu||"";
+  if(myRole!=="admin"){ $("fhGlNeuView").textContent=cur||"–"; return; }
+  const emps=[...EMPLOYEES].sort((a,b)=>a.localeCompare(b,"de"));
+  $("fhGlNeuView").innerHTML=`<select id="fhGlNeuSel" style="padding:4px 8px;font-size:13px;font-weight:700;border:2px solid var(--line);border-radius:8px;max-width:100%">
+    <option value="">– nicht gesetzt –</option>${emps.map(e=>`<option value="${escapeHtml(e)}"${e===cur?" selected":""}>${escapeHtml(e)}</option>`).join("")}${cur&&!emps.includes(cur)?`<option value="${escapeHtml(cur)}" selected>${escapeHtml(cur)}</option>`:""}</select>`;
+  $("fhGlNeuSel").onchange=async()=>{
+    const v=$("fhGlNeuSel").value||null;
+    try{
+      const {error}=await sb.from("fh_contacts").upsert({fh_nr:nr,gl_neu:v,gl_neu_updated_at:new Date().toISOString(),gl_neu_updated_by:supaUser.id},{onConflict:"fh_nr"});
+      if(error) throw error;
+      if(fhContactCurrent&&fhModalCurrent===nr) fhContactCurrent.gl_neu=v;
+      if(glNeuMap){ if(v) glNeuMap[nr]=v; else delete glNeuMap[nr]; }
+      toast("Gebietsleiter NEU gespeichert ✓");
+    }catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
+  };
+}
+async function saveGlNeuSettings(){
+  glNeuEnabled=$("glNeuEnabledChk").checked;
+  glNeuScope=$("glNeuScopeSel").value==="all"?"all":"admins";
+  try{
+    await stSet("gl_neu_enabled",glNeuEnabled?"1":"0");
+    await stSet("gl_neu_scope",glNeuScope);
+    toast(glNeuEnabled?("Gebietsleiter NEU aktiviert ✓ (sichtbar für "+(glNeuScope==="all"?"alle Mitarbeiter":"Admins")+")"):"Gebietsleiter NEU deaktiviert");
+  }catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
+}
+
 /* ---------- Events ---------- */
 function pickFiles(){ $("fileInput").click(); }
 $("uploadBtn2").onclick=pickFiles;
@@ -17321,6 +17537,13 @@ $("akpPeerCompareEnabledChk").onchange=toggleAkpPeerCompareEnabled;
 $("akpDailyEnabledChk").onchange=toggleAkpDailyEnabled;
 $("betreuungslisteEnabledChk").onchange=toggleBetreuungslisteEnabled;
 $("akqOverviewEnabledChk").onchange=saveAkqOverviewSettings;
+$("glNeuEnabledChk").onchange=saveGlNeuSettings;
+$("glNeuScopeSel").onchange=saveGlNeuSettings;
+$("glNeuOpenBtn").onclick=e=>{ e.preventDefault(); openGlNeuModal(); };
+$("glnClose").onclick=()=>$("glNeuModal").classList.add("hidden");
+$("glnPreviewBtn").onclick=glNeuBuildPreview;
+$("glnBackBtn").onclick=()=>{ $("glnStep2").classList.add("hidden"); $("glnStep1").classList.remove("hidden"); };
+$("glnApplyBtn").onclick=glNeuApply;
 $("akqOverviewScopeSel").onchange=saveAkqOverviewSettings;
 $("akqOverviewBtn").onclick=openAkqOverviewModal;
 $("akqovClose").onclick=()=>$("akqOverviewModal").classList.add("hidden");

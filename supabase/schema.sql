@@ -1170,3 +1170,9 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 -- Akquisestaffel-Datei) + RPC fh_akq_punkte_hist_upsert(rows jsonb, p_month
 -- text) ergänzt je Einspielung den Monatsstand (nie überschreibend).
 -- alter table public.fh_contacts add column if not exists akq_punkte_monthly jsonb not null default '{}'::jsonb;
+
+-- Migration fh_contacts_gl_neu (15.12.2026, Gebietsleiter NEU): geplante neue
+-- Gebietszuordnung je Händler (Mitarbeitername) + Audit-Spalten.
+-- alter table public.fh_contacts add column if not exists gl_neu text;
+-- alter table public.fh_contacts add column if not exists gl_neu_updated_at timestamptz;
+-- alter table public.fh_contacts add column if not exists gl_neu_updated_by uuid references auth.users(id);
