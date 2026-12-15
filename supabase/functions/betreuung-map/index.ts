@@ -14,6 +14,8 @@
 //                fh_contacts (Straße/PLZ/Ort) geocodieren und in akquise_geo
 //                ablegen (max. 60 je Aufruf). Wie im Akquisetool werden nur
 //                Koordinaten unserer EIGENEN Händleradressen gespeichert.
+// - "geocode_address": eine Adresse (Heimatort im Mitarbeiter-Profil,
+//                15.12.2026) -> Koordinaten; nichts wird hier gespeichert.
 //
 // Auth: normale Nutzer-Session. Zusätzlich muss die Betreuungsliste im
 // Admin-Panel aktiviert sein (dashboard_kv "betreuungsliste_enabled" = "1") -
@@ -66,15 +68,18 @@ Deno.serve(async (req) => {
   const { data: { user }, error: userErr } = await admin.auth.getUser(token);
   if (userErr || !user) return json({ error: "Ungültige Session" }, 401);
 
-  const [{ data: prof }, { data: kv }] = await Promise.all([
-    admin.from("profiles").select("role").eq("id", user.id).maybeSingle(),
-    admin.from("dashboard_kv").select("value").eq("key", "betreuungsliste_enabled").maybeSingle(),
-  ]);
-  if (prof?.role !== "admin" && kv?.value !== "1") return json({ error: "Betreuungsliste ist nicht aktiviert." }, 403);
-
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json({ error: "Ungültiger Body" }, 400); }
   const action = String(body.action || "");
+
+  const [{ data: prof }, { data: kvs }] = await Promise.all([
+    admin.from("profiles").select("role").eq("id", user.id).maybeSingle(),
+    admin.from("dashboard_kv").select("key,value").in("key", ["betreuungsliste_enabled", "mitarbeiter_profil_enabled"]),
+  ]);
+  const kv = Object.fromEntries((kvs || []).map((r: { key: string; value: string }) => [r.key, r.value]));
+  const allowed = prof?.role === "admin" || kv["betreuungsliste_enabled"] === "1" ||
+    (action === "geocode_address" && kv["mitarbeiter_profil_enabled"] === "1");
+  if (!allowed) return json({ error: "Funktion ist nicht aktiviert." }, 403);
 
   const key = Deno.env.get("GOOGLE_MAPS_SERVER_KEY") || "";
   if (!key) return json({ error: "Google-Server-Schlüssel ist nicht hinterlegt.", code: "no_key" }, 503);
@@ -151,6 +156,15 @@ Deno.serve(async (req) => {
         if (upErr) throw new Error(upErr.message);
       }
       return json({ rows: rows.map((r) => ({ fh_nr: r.fh_nr, lat: r.lat, lng: r.lng, genauigkeit: r.genauigkeit })) });
+    }
+
+    if (action === "geocode_address") {
+      const q = String(body.address || "").trim().slice(0, 200);
+      if (!q) return json({ error: "Adresse fehlt" }, 400);
+      const d = await geocodeRaw(key, { address: q, components: "country:AT" });
+      const r = d.results?.[0];
+      if (!r) return json({ error: "Adresse nicht gefunden" }, 404);
+      return json({ lat: r.geometry.location.lat, lng: r.geometry.location.lng, adresse: r.formatted_address });
     }
 
     return json({ error: "Unbekannte Aktion" }, 400);

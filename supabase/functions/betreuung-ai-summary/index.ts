@@ -81,7 +81,8 @@ Regeln:
 - Zahlen im österreichischen Format (Tausenderpunkt, Dezimalkomma), Prozent mit einer Nachkommastelle.
 - Distanzen sind Luftlinie in km (keine Fahrzeiten erfinden; höchstens als grobe Einschätzung kennzeichnen).
 - Fehlt ein Bereich in den Daten (null/leer), schreibe kurz, dass dazu keine Daten vorliegen.
-- LJ = laufendes Jahr bis Stichtag, VJ = Vorjahr gleicher Zeitraum. 3 für 2 = Anteil 3-für-2-Verträge, PO-Quote = Quote laut Tageseinspielung, Club.Weiss = Mietgeräte-Programm.`;
+- LJ = laufendes Jahr bis Stichtag, VJ = Vorjahr gleicher Zeitraum. 3 für 2 = Anteil 3-für-2-Verträge, PO-Quote = Quote laut Tageseinspielung, Club.Weiss = Mietgeräte-Programm.
+- "heimatort" (falls vorhanden) = Distanzen vom Wohnort des Betreuers zu den Händlern: im Abschnitt Größe & Distanzen einbeziehen (Anfahrtswege, nahe/entfernte Händler, Anteil im Umkreis) und bei Empfehlungen zur Tourenplanung nutzen.`;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });

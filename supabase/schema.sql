@@ -1176,3 +1176,9 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 -- alter table public.fh_contacts add column if not exists gl_neu text;
 -- alter table public.fh_contacts add column if not exists gl_neu_updated_at timestamptz;
 -- alter table public.fh_contacts add column if not exists gl_neu_updated_by uuid references auth.users(id);
+
+-- Migration employee_profiles (15.12.2026, Mitarbeiter-Profil): persönliche
+-- Daten je Login (Telefon, Adresse/Heimatort inkl. Koordinaten, Geburtsdatum),
+-- RLS nur eigene Zeile (Admins lesen alle). RPC employee_home_geo(p_names)
+-- liefert nur Ort + auf 2 Nachkommastellen gerundete Koordinaten (KI-
+-- Zusammenfassung der Betreuungsliste).

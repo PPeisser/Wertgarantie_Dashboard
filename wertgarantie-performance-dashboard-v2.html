@@ -550,6 +550,11 @@ td .betr{font-size:11px;color:var(--muted)}
 #akpModal,#akpContactModal{z-index:65}
 #betreuungModal{z-index:60}
 #glNeuModal{z-index:60}
+.mp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mp-grid label{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:12.5px;color:var(--muted)}
+.mp-grid .mp-wide{grid-column:1/-1}
+.mp-grid input{font-size:14px!important;font-weight:600!important;text-align:left!important;padding:8px 10px!important;border-radius:10px!important;color:var(--ink)!important}
+@media (max-width:520px){ .mp-grid{grid-template-columns:1fr} }
 .akqov-tbl{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}
 .akqov-tbl th{text-align:left;font-size:10px;font-weight:800;color:var(--muted);padding:6px 6px;border-bottom:2px solid var(--line);white-space:normal;vertical-align:bottom}
 .akqov-tbl .hname{white-space:normal;overflow:visible;text-overflow:clip;max-width:none;text-align:left}
@@ -1691,6 +1696,29 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
 </div>
 
 <!-- Akquisestaffeln Gesamtauflistung PopUp -->
+<!-- Mein Profil (Nutzervorgabe 15.12.2026), Klick auf den Namen im Header -->
+<div class="modal-bg hidden" id="myProfileModal">
+  <div class="modal" style="max-width:520px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px">
+      <h3 style="margin:0">👤 Mein Profil</h3>
+      <button class="btn btn-ghost" id="mpClose" style="padding:7px 12px">✕</button>
+    </div>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:12px"><b id="mpName" style="color:var(--ink)">–</b> · <span id="mpEmail">–</span></div>
+    <div class="mp-grid">
+      <label>Mobiltelefon<input type="tel" id="mpMobil" autocomplete="tel" placeholder="+43 664 …"></label>
+      <label>Festnetz / Büro<input type="tel" id="mpFestnetz" placeholder="optional"></label>
+      <label class="mp-wide">Straße / Hausnummer<input type="text" id="mpStrasse" autocomplete="address-line1"></label>
+      <label>PLZ<input type="text" id="mpPlz" inputmode="numeric" maxlength="4" autocomplete="postal-code"></label>
+      <label>Ort (Heimatort)<input type="text" id="mpOrt" autocomplete="address-level2"></label>
+      <label>Geburtsdatum<input type="date" id="mpGeb"></label>
+    </div>
+    <div id="mpGeoInfo" style="font-size:12px;color:var(--pos);margin-top:8px"></div>
+    <div class="hint" style="text-align:left">Deine Daten sieht nur du und die Admins. Für die KI-Zusammenfassung der Betreuungsliste wird nur der <b>Heimatort</b> mit ungefährer Lage (ca. 1 km genau) verwendet – nie Straße oder Telefonnummer.</div>
+    <div class="error" id="mpHint"></div>
+    <div class="actions"><button class="btn btn-ghost" id="mpCancel">Abbrechen</button><button class="btn btn-blue" id="mpSaveBtn">Speichern</button></div>
+  </div>
+</div>
+
 <!-- Gebietsleiter NEU: PLZ-Zuordnung mit Kontrollliste (Nutzervorgabe 15.12.2026, nur Admins) -->
 <div class="modal-bg hidden" id="glNeuModal">
   <div class="modal wide" style="max-width:980px">
@@ -2275,6 +2303,10 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
         </select>
         <button type="button" class="btn btn-ghost" id="glNeuOpenBtn" style="padding:3px 8px;font-size:11px" title="Händler per PLZ/PLZ-Bereich einem Gebietsleiter NEU zuordnen">⚙ PLZ-Zuordnung</button>
       </label>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;background:var(--panel-2,#F3F7FA);border-radius:8px;padding:8px 12px;width:fit-content" title="Klick auf den eigenen Namen im Header öffnet 'Mein Profil' (Telefon, Adresse/Heimatort, Geburtsdatum).">
+        <input type="checkbox" id="mitarbeiterProfilEnabledChk" style="width:17px;height:17px;flex-shrink:0">
+        Mitarbeiter-Profil (Klick auf den Namen im Header)
+      </label>
       <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;background:var(--panel-2,#F3F7FA);border-radius:8px;padding:8px 12px;width:fit-content">
         <input type="checkbox" id="deckungsgradEnabledChk" style="width:17px;height:17px;flex-shrink:0">
         Deckungsgrad-Ampel (FH-Ansicht)
@@ -2846,6 +2878,9 @@ let akqOverviewEnabled = false, akqOverviewScope = "admins";
 // Gebietsleiter NEU (Nutzervorgabe 15.12.2026): Admin-Schalter
 // dashboard_kv "gl_neu_enabled" + Sichtbarkeit "gl_neu_scope". Standard aus.
 let glNeuEnabled = false, glNeuScope = "admins";
+// Mitarbeiter-Profil per Klick auf den Namen im Header (15.12.2026),
+// Admin-Schalter dashboard_kv "mitarbeiter_profil_enabled". Standard aus.
+let mitarbeiterProfilEnabled = false;
 // Zeitraum (Kalenderjahre inkl. laufendem Jahr) ohne Produktion, ab dem ein
 // FH/AKP in der Karteileichen-Review-Liste (Admin-Panel, DSGVO-Befund N-2)
 // als Kandidat auftaucht (dashboard_kv-Key "karteileichen_jahre") - rein ein
@@ -3009,7 +3044,12 @@ function showRoleBadge(){
     const roleBadge=(myRole&&ROLE_LABEL[myRole])
       ?` <span style="background:var(--wg-navy);color:#fff;font-weight:800;font-size:10px;border-radius:99px;padding:3px 9px;white-space:nowrap;vertical-align:middle">${escapeHtml(ROLE_LABEL[myRole])}</span>`
       :"";
-    w.innerHTML="Herzlich Willkommen, "+escapeHtml(myName)+roleBadge;
+    // Mitarbeiter-Profil (15.12.2026): Name anklickbar, wenn freigeschaltet.
+    const nameHtml=mitarbeiterProfilEnabled
+      ?`<button type="button" class="my-profile-link" title="Mein Profil bearbeiten" style="background:none;border:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px">${escapeHtml(myName)} ✎</button>`
+      :escapeHtml(myName);
+    w.innerHTML="Herzlich Willkommen, "+nameHtml+roleBadge;
+    const pl=w.querySelector(".my-profile-link"); if(pl) pl.onclick=openMyProfileModal;
     w.classList.remove("hidden");
   }else w.classList.add("hidden");
 }
@@ -3583,6 +3623,7 @@ function openAdminModal(){
   $("akqOverviewScopeSel").value=akqOverviewScope;
   $("glNeuEnabledChk").checked=glNeuEnabled;
   $("glNeuScopeSel").value=glNeuScope;
+  $("mitarbeiterProfilEnabledChk").checked=mitarbeiterProfilEnabled;
   $("deckungsgradEnabledChk").checked=deckungsgradEnabled;
   $("empRankingEnabledChk").checked=empRankingEnabled;
   $("stornoquotenEnabledChk").checked=stornoquotenEnabled;
@@ -8929,7 +8970,7 @@ async function loadAll(){
     "wg-state","wg-goals","performance_dialog_enabled","performance_dialog_admin_enabled",
     "chefgespraech_enabled","kooperationsgespraech_enabled","auswertung_enabled","fh_ziel_enabled",
     "auswertung_send_employee_allowed","auswertung_send_external_allowed",
-    "fh_search_enabled","akp_peer_compare_enabled","akp_daily_enabled","betreuungsliste_enabled","akq_overview_enabled","akq_overview_scope","gl_neu_enabled","gl_neu_scope","karteileichen_jahre","karteileichen_review_fh",
+    "fh_search_enabled","akp_peer_compare_enabled","akp_daily_enabled","betreuungsliste_enabled","akq_overview_enabled","akq_overview_scope","gl_neu_enabled","gl_neu_scope","mitarbeiter_profil_enabled","karteileichen_jahre","karteileichen_review_fh",
     "karteileichen_review_akp","deckungsgrad_enabled","deckungsgrad_visible_metrics",
     "emp_ranking_enabled","stornoquoten_enabled","miete_last_import","akq_import_notify_enabled",
     "perf_ergaenzungen_enabled","akquisequote_at_enabled","neunwochen_all_enabled","trainerbetreuung_enabled"
@@ -8952,6 +8993,7 @@ async function loadAll(){
   akqOverviewScope=kv["akq_overview_scope"]==="all"?"all":"admins";
   glNeuEnabled=kv["gl_neu_enabled"]==="1";
   glNeuScope=kv["gl_neu_scope"]==="all"?"all":"admins";
+  mitarbeiterProfilEnabled=kv["mitarbeiter_profil_enabled"]==="1";
   karteileichenJahre=parseInt(kv["karteileichen_jahre"])||3;
   try{ const r=kv["karteileichen_review_fh"]; fhKarteileichenReview=r?JSON.parse(r):null; }catch(e){}
   try{ const r=kv["karteileichen_review_akp"]; akpKarteileichenReview=r?JSON.parse(r):null; }catch(e){}
@@ -16955,7 +16997,7 @@ function btlBundesland(plz){
   if(p<2000) return "Wien"; if(p<4000) return "Niederösterreich"; if(p<5000) return "Oberösterreich"; if(p<6000) return "Salzburg";
   if(p<6700) return "Tirol"; if(p<7000) return "Vorarlberg"; if(p<8000) return "Burgenland"; if(p<9000) return "Steiermark"; if(p<9900) return "Kärnten"; return "Tirol (Osttirol)";
 }
-function betreuungSummaryStats(data){
+function betreuungSummaryStats(data,home){
   const L=data.list, r1=v=>v==null?null:Math.round(v*10)/10, pct=v=>v==null?null:Math.round(v*1000)/10;
   const ref=x=>({nr:x.no,ort:x.ort||null,plz:x.plz||null});
   const sumLj=L.reduce((t,x)=>t+(x.lj||0),0);
@@ -17013,6 +17055,21 @@ function betreuungSummaryStats(data){
     segmentierung:seg,
     dgAmpel:Object.keys(dgCnt).length?dgCnt:null,
     geografie:geo,
+    heimatort:(home&&geoPts.length)?(()=>{
+      const H={lat:home.lat,lng:home.lng};
+      const ds=geoPts.map(x=>({x,d:btlKm(H,x.geo)})).sort((a,b)=>a.d-b.d);
+      const wSum=ds.reduce((t,o)=>t+(o.x.lj||0),0);
+      return {ort:home.ort||null,
+        distanzZumSchwerpunktKm:geo?r1(btlKm(H,{lat:geoPts.reduce((t,x)=>t+x.geo.lat,0)/geoPts.length,lng:geoPts.reduce((t,x)=>t+x.geo.lng,0)/geoPts.length})):null,
+        mittlereDistanzZuHaendlernKm:r1(ds.reduce((t,o)=>t+o.d,0)/ds.length),
+        produktionsgewichteteDistanzKm:wSum>0?r1(ds.reduce((t,o)=>t+o.d*(o.x.lj||0),0)/wSum):null,
+        naechsterHaendler:{...ref(ds[0].x),km:r1(ds[0].d)},
+        weitesteHaendler:ds.slice(-3).reverse().map(o=>({...ref(o.x),km:r1(o.d),lj:o.x.lj||0})),
+        anteilHaendlerBis30kmProzent:pct(ds.filter(o=>o.d<=30).length/ds.length),
+        anteilHaendlerBis60kmProzent:pct(ds.filter(o=>o.d<=60).length/ds.length),
+        anteilProduktionBis30kmProzent:wSum>0?pct(ds.filter(o=>o.d<=30).reduce((t,o)=>t+(o.x.lj||0),0)/wSum):null,
+        hinweis:"Luftlinie vom Heimatort des Betreuers (ungefähre Lage)"};
+    })():null,
   };
 }
 async function betreuungAiSummary(stats){
@@ -17031,6 +17088,7 @@ function betreuungSummaryHtml(data,sum){
     ["AKP",n(S.akp.anzahl)+" ("+n(S.akp.mitProduktionLJ)+" aktiv)"],["Club.Weiss",n(S.clubWeiss.mitglieder)+" Mitglieder · "+n(S.clubWeiss.mieteVertraegeLJ)+" Miete LJ"],
     ["Ausdehnung",g?km(g.ausdehnungWestOstKm)+" W–O × "+km(g.ausdehnungNordSuedKm)+" N–S":"–"],["Fläche (Hülle)",g?n(g.flaecheKm2)+" km²":"–"],
     ["Ø Distanz nächster Händler",g?km(g.mittlereDistanzZumNaechstenHaendlerKm):"–"],["Größte Distanz",g?km(g.groessteDistanzZwischenZweiHaendlernKm):"–"]];
+  if(S.heimatort) kv.push(["Ø Distanz vom Heimatort"+(S.heimatort.ort?" ("+S.heimatort.ort+")":""),km(S.heimatort.mittlereDistanzZuHaendlernKm)+" · bis 30 km: "+p(S.heimatort.anteilHaendlerBis30kmProzent)]);
   const kpi=`<div class="pdf-block" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px">${kv.map(([l,v])=>`<div style="background:#F5F9FC;border-radius:8px;padding:8px 10px"><div style="font-size:9.5px;font-weight:800;color:#5D7284;letter-spacing:.3px">${escapeHtml(l.toUpperCase())}</div><div style="font-size:13.5px;font-weight:900;color:#062A3F;margin-top:2px">${escapeHtml(v)}</div></div>`).join("")}</div>`;
   if(!sum.report) return `<div class="pdf-block">${betreuungHeaderHtml(data,"Zusammenfassung").replace('class="pdf-block" ','')}</div>${kpi}<div class="pdf-block" style="color:#B3324A;font-size:12px">KI-Zusammenfassung nicht verfügbar: ${escapeHtml(sum.error||"unbekannter Fehler")}. Die Kennzahlen oben sind vollständig.</div>`;
   const R=sum.report, li=a=>(a||[]).map(t=>`<li style="margin:2px 0">${escapeHtml(t)}</li>`).join("");
@@ -17058,7 +17116,12 @@ async function betreuungPrepare(){
   let summary=null;
   if(o.summary){
     toast("KI-Zusammenfassung wird erstellt …");
-    const stats=betreuungSummaryStats(data);
+    // Heimatort (Mitarbeiter-Profil) - nur bei genau EINEM Betreuer sinnvoll.
+    let home=null;
+    if(data.emps.length===1){
+      try{ const {data:h}=await sb.rpc("employee_home_geo",{p_names:data.emps}); if(h&&h[0]&&h[0].lat!=null) home=h[0]; }catch(e){ console.warn("employee_home_geo:",e); }
+    }
+    const stats=betreuungSummaryStats(data,home);
     summary={stats,report:null,error:null};
     try{ summary.report=await betreuungAiSummary(stats); }catch(e){ summary.error=e.message||String(e); }
   }
@@ -17598,6 +17661,60 @@ async function saveGlNeuSettings(){
   }catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
 }
 
+/* ---------- Mitarbeiter-Profil (Nutzervorgabe 15.12.2026) ----------
+   Klick auf den eigenen Namen im Header öffnet "Mein Profil": Telefon,
+   Adresse/Heimatort, Geburtsdatum. Gespeichert in employee_profiles (RLS:
+   nur eigene Zeile, Admins lesen alle). Der Heimatort wird geocodiert
+   (betreuung-map, Aktion geocode_address) und fließt - nur als Ort plus auf
+   ~1 km gerundete Lage (RPC employee_home_geo) - in die KI-Zusammenfassung
+   der Betreuungsliste ein. Admin-Schalter: mitarbeiter_profil_enabled. */
+let myProfileRow=null;
+async function openMyProfileModal(){
+  if(!mitarbeiterProfilEnabled||!supaUser) return;
+  $("mpName").textContent=myName||"–";
+  $("mpEmail").textContent=supaUser.email||"–";
+  $("mpHint").textContent="";
+  ["mpMobil","mpFestnetz","mpStrasse","mpPlz","mpOrt","mpGeb"].forEach(id=>$(id).value="");
+  $("myProfileModal").classList.remove("hidden");
+  try{
+    const {data,error}=await sb.from("employee_profiles").select("*").eq("user_id",supaUser.id).maybeSingle();
+    if(error) throw error;
+    myProfileRow=data||null;
+    if(data){ $("mpMobil").value=data.telefon_mobil||""; $("mpFestnetz").value=data.telefon_festnetz||""; $("mpStrasse").value=data.strasse||""; $("mpPlz").value=data.plz||""; $("mpOrt").value=data.ort||""; $("mpGeb").value=data.geburtsdatum||""; }
+    $("mpGeoInfo").textContent=data&&data.home_lat!=null?"📍 Heimatort ist für die Gebiets-Zusammenfassung hinterlegt.":"";
+  }catch(e){ $("mpHint").textContent="Laden fehlgeschlagen: "+(e.message||e); }
+}
+async function saveMyProfile(){
+  const v=id=>$(id).value.trim()||null;
+  const row={user_id:supaUser.id,telefon_mobil:v("mpMobil"),telefon_festnetz:v("mpFestnetz"),strasse:v("mpStrasse"),plz:v("mpPlz"),ort:v("mpOrt"),geburtsdatum:v("mpGeb"),updated_at:new Date().toISOString()};
+  if(row.plz&&!/^\d{4}$/.test(row.plz)){ $("mpHint").textContent="Bitte eine 4-stellige PLZ angeben."; return; }
+  $("mpSaveBtn").disabled=true; $("mpHint").textContent="";
+  try{
+    const old=myProfileRow||{};
+    const addrChanged=(old.strasse||null)!==row.strasse||(old.plz||null)!==row.plz||(old.ort||null)!==row.ort;
+    if(addrChanged||old.home_lat==null){
+      if(row.plz||row.ort){
+        try{
+          const g=await betreuungMapCall({action:"geocode_address",address:[row.strasse,[row.plz,row.ort].filter(Boolean).join(" ")].filter(Boolean).join(", ")});
+          row.home_lat=g.lat; row.home_lng=g.lng;
+        }catch(e){ row.home_lat=null; row.home_lng=null; console.warn("Heimatort geocodieren:",e); }
+      }else{ row.home_lat=null; row.home_lng=null; }
+    }
+    const {error}=await sb.from("employee_profiles").upsert(row,{onConflict:"user_id"});
+    if(error) throw error;
+    myProfileRow={...old,...row};
+    $("mpGeoInfo").textContent=myProfileRow.home_lat!=null?"📍 Heimatort ist für die Gebiets-Zusammenfassung hinterlegt.":(row.plz||row.ort?"⚠︎ Heimatort konnte nicht auf der Karte gefunden werden.":"");
+    toast("Profil gespeichert ✓");
+  }catch(e){ $("mpHint").textContent="Speichern fehlgeschlagen: "+(e.message||e); }
+  finally{ $("mpSaveBtn").disabled=false; }
+}
+async function toggleMitarbeiterProfilEnabled(){
+  mitarbeiterProfilEnabled=$("mitarbeiterProfilEnabledChk").checked;
+  showRoleBadge();
+  try{ await stSet("mitarbeiter_profil_enabled",mitarbeiterProfilEnabled?"1":"0"); toast(mitarbeiterProfilEnabled?"Mitarbeiter-Profil aktiviert ✓ (Klick auf den Namen im Header)":"Mitarbeiter-Profil deaktiviert"); }
+  catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
+}
+
 /* ---------- Events ---------- */
 function pickFiles(){ $("fileInput").click(); }
 $("uploadBtn2").onclick=pickFiles;
@@ -17676,6 +17793,10 @@ $("akpDailyEnabledChk").onchange=toggleAkpDailyEnabled;
 $("betreuungslisteEnabledChk").onchange=toggleBetreuungslisteEnabled;
 $("akqOverviewEnabledChk").onchange=saveAkqOverviewSettings;
 $("glNeuEnabledChk").onchange=saveGlNeuSettings;
+$("mitarbeiterProfilEnabledChk").onchange=toggleMitarbeiterProfilEnabled;
+$("mpClose").onclick=()=>$("myProfileModal").classList.add("hidden");
+$("mpCancel").onclick=()=>$("myProfileModal").classList.add("hidden");
+$("mpSaveBtn").onclick=saveMyProfile;
 $("glNeuScopeSel").onchange=saveGlNeuSettings;
 $("glNeuOpenBtn").onclick=e=>{ e.preventDefault(); openGlNeuModal(); };
 $("glnClose").onclick=()=>$("glNeuModal").classList.add("hidden");
