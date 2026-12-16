@@ -1216,3 +1216,7 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 -- fh_ziel_plans.scope fh|filialgruppe|zuordnung + scope_key (FH-Nr bzw.
 -- Gruppenname), unique(scope, scope_key, jahr), fh_nr nur noch bei scope fh.
 -- user_settings.zw_fh_popup (Zielauswertung im FH-PopUp, Standard an).
+
+-- 17.12.2026 Zielauswertung AKP: fh_ziel_plans.akp_periods text[] not null default '{monat,jahr}'
+--   Werte: tag | woche | monat | jahr | versand (= wie Versandzeitraum/Fokus; quartalsweise -> Quartal).
+--   Leeres Array = AKP in der Auswertung ausgeblendet.

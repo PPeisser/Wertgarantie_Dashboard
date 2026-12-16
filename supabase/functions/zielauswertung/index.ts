@@ -216,6 +216,47 @@ function zwModel(plan, data) {
     feiertage: days.filter((x) => x.why === "feiertag" && (plan.open_days || {})[String(zwParse(x.d).getUTCDay())] !== "closed").length,
   };
 }
+// AKP-Tabelle (Nutzervorgabe 17.12.2026): Verträge je AKP für die gewählten
+// Zeiträume (tag/woche/monat/jahr) plus Vorjahr und Anteil. "versand" =
+// gleich wie der Versandzeitraum bzw. der gewählte Fokus (Nutzervorgabe 17.12.2026).
+// akps: [{nr, name, fh, daily:{iso:n}, monthly:{ym:n}, lj, vj}]
+const ZW_AKP_KINDS = ["tag", "woche", "monat", "jahr"];
+const ZW_AKP_ALL = ["tag", "woche", "monat", "quartal", "jahr"];
+function zwAkpKinds(sel, fokus) {
+  const s = new Set((sel || []).filter((k) => k !== "versand"));
+  if ((sel || []).includes("versand")) s.add(ZW_AKP_ALL.includes(fokus) ? fokus : "jahr");
+  return ZW_AKP_ALL.filter((k) => s.has(k));
+}
+function zwAkpTable(m, akps, kinds, dailyFrom, fokus) {
+  kinds = zwAkpKinds(kinds, fokus);
+  if (!kinds.length || !m.stichtag) return null;
+  const cut = m.stichtag, y = m.jahr, P = m.periods || {};
+  const dailyOk = !!(dailyFrom && cut >= dailyFrom);
+  const sumD = (d, a, b) => { let s = 0; for (const [k, v] of Object.entries(d || {})) if (k >= a && k <= b) s += +v || 0; return s; };
+  const ym = cut.slice(0, 7), ymVj = (y - 1) + cut.slice(4, 7);
+  const rows = (akps || []).map((a) => {
+    const mo = a.monthly || {}, vals = {};
+    for (const k of kinds) {
+      if (k === "tag") vals.tag = dailyOk ? (+(a.daily || {})[cut] || 0) : null;
+      else if (k === "woche") vals.woche = dailyOk && P.woche && P.woche.von >= dailyFrom ? sumD(a.daily, P.woche.von, cut) : null;
+      else if (k === "monat") vals.monat = +mo[ym] || 0;
+      else if (k === "quartal") { const q0 = Math.floor((+cut.slice(5, 7) - 1) / 3) * 3; let s = 0; for (let i = q0; i < q0 + 3; i++) { const k2 = y + "-" + String(i + 1).padStart(2, "0"); if (k2 <= ym) s += +mo[k2] || 0; } vals.quartal = s; }
+      else vals.jahr = a.lj != null ? +a.lj : Object.entries(mo).reduce((s, [k2, v]) => (k2.slice(0, 4) === String(y) && k2 <= ym ? s + (+v || 0) : s), 0);
+    }
+    let vjJahr = a.vj != null ? +a.vj : null;
+    if (vjJahr == null) vjJahr = Object.entries(mo).reduce((s, [k2, v]) => (k2.slice(0, 4) === String(y - 1) && k2 <= ymVj ? s + (+v || 0) : s), 0);
+    return { nr: a.nr, name: a.name || a.nr, fh: a.fh || null, vals, vjMonat: +mo[ymVj] || 0, vjJahr };
+  }).filter((r) => kinds.some((k) => r.vals[k]) || r.vjJahr || r.vjMonat);
+  const sortK = kinds.includes("jahr") ? "jahr" : kinds[kinds.length - 1];
+  rows.sort((a, b) => (b.vals[sortK] || 0) - (a.vals[sortK] || 0) || String(a.name).localeCompare(String(b.name)));
+  const tot = {};
+  kinds.forEach((k) => { tot[k] = rows.reduce((s, r) => s + (r.vals[k] || 0), 0); });
+  tot.vjMonat = rows.reduce((s, r) => s + r.vjMonat, 0);
+  tot.vjJahr = rows.reduce((s, r) => s + (r.vjJahr || 0), 0);
+  rows.forEach((r) => { r.anteil = tot[sortK] > 0 ? (r.vals[sortK] || 0) / tot[sortK] : null; });
+  const lbl = { tag: P.tag ? P.tag.label : "Tag", woche: P.woche ? P.woche.label : "Woche", monat: P.monat ? P.monat.label : "Monat", quartal: P.quartal ? P.quartal.label : "Quartal", jahr: "Jahr " + y };
+  return { kinds, sortK, rows, tot, lbl, dailyOk };
+}
 // ===== Ende Rechenkern =====
 
 // ---------- KI (Mistral) ----------
@@ -311,13 +352,13 @@ async function loadState(admin) {
   const s = data?.value ? JSON.parse(data.value) : {};
   let dailyFrom = null;
   for (const m of Object.values(s.dailyFH || {})) for (const k of Object.keys(m || {})) if (!dailyFrom || k < dailyFrom) dailyFrom = k;
-  STATE = { latest: s.latest || {}, dailyFH: s.dailyFH || {}, dailyFrom };
+  STATE = { latest: s.latest || {}, dailyFH: s.dailyFH || {}, dailyAKP: s.dailyAKP || {}, dailyFrom };
   return STATE;
 }
 // Händler eines Plans: einzelner FH oder alle Händler einer Filialgruppe /
 // Weiteren Zuordnung (Nutzervorgabe 17.12.2026) - Zahlen werden summiert.
 const ZW_SCOPE_LBL = { fh: "Fachhändler", filialgruppe: "Filialgruppe", zuordnung: "Weitere Zuordnung" };
-async function planContext(admin, plan) {
+async function planContext(admin, plan, fokus) {
   const st = await loadState(admin);
   const scope = plan.scope || "fh";
   let rows = [];
@@ -356,7 +397,29 @@ async function planContext(admin, plan) {
     betreuer = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
     idLabel = ZW_SCOPE_LBL[scope] + "  ·  " + rows.length + " Händler";
   }
-  return { name, ort, betreuer, idLabel, contact: rows[0] || null, members: rows.length, model: zwModel(plan, data) };
+  const model = zwModel(plan, data);
+  // AKP der Händler (Nutzervorgabe 17.12.2026)
+  let akp = null;
+  const kinds = Array.isArray(plan.akp_periods) ? plan.akp_periods : ["monat", "jahr"];
+  if (kinds.length && rows.length) {
+    const nrs = rows.map((c) => c.fh_nr);
+    const nameOf = {}; rows.forEach((c, i) => { nameOf[c.fh_nr] = (fhs[i] && fhs[i].name) || c.name || c.akq_name || c.fh_nr; });
+    const akpRows = [];
+    for (let i = 0; i < nrs.length; i += 200) {
+      const { data: ar } = await admin.from("akp_contacts").select("nr,vorname,nachname,firma,fh_nr,prod_monthly,gesperrt_am").in("fh_nr", nrs.slice(i, i + 200)).is("gesperrt_am", null);
+      akpRows.push(...(ar || []));
+    }
+    const latestAkp = {}; for (const a of st.latest.akp || []) if (a && a.nr && nrs.includes(a.fhNr)) latestAkp[a.nr] = a;
+    const byNr = {};
+    for (const a of akpRows) byNr[a.nr] = { nr: a.nr, name: [a.vorname, a.nachname].filter(Boolean).join(" ") || a.firma || a.nr, fhNr: a.fh_nr, monthly: a.prod_monthly || {} };
+    for (const [nr, a] of Object.entries(latestAkp)) if (!byNr[nr]) byNr[nr] = { nr, name: a.name || nr, fhNr: a.fhNr, monthly: {} };
+    const akps = Object.values(byNr).map((a) => {
+      const la = latestAkp[a.nr];
+      return { nr: a.nr, name: a.name, fh: scope === "fh" ? null : nameOf[a.fhNr] || a.fhNr, daily: st.dailyAKP[a.nr] || {}, monthly: mergedMonthly(st.dailyAKP[a.nr], a.monthly), lj: la && la.lj != null ? la.lj : null, vj: la && la.vj != null ? la.vj : null };
+    });
+    akp = zwAkpTable(model, akps, kinds, st.dailyFrom, fokus);
+  }
+  return { name, ort, betreuer, idLabel, contact: rows[0] || null, members: rows.length, model, akp };
 }
 
 // ---------- PDF ----------
@@ -605,6 +668,60 @@ async function buildPdf(ctx, plan, ai, fokus) {
   }
   footer();
 
+  // ---------- AKP (Aktivpartner) ----------
+  const ak = ctx.akp;
+  if (ak && ak.rows.length) {
+    const hasFh = ak.rows.some((r) => r.fh);
+    const cols = [["#", 0.04], ["AKP", hasFh ? 0.2 : 0.3]];
+    if (hasFh) cols.push(["Händler", 0.16]);
+    ak.kinds.forEach((k) => cols.push([ZW_FOKUS_LBL[k], 0.09]));
+    if (ak.kinds.includes("monat")) cols.push(["VJ Monat", 0.08]);
+    if (ak.kinds.includes("jahr")) cols.push(["VJ gl. Zeitr.", 0.09], ["zum VJ", 0.08]);
+    cols.push(["Anteil " + ZW_FOKUS_LBL[ak.sortK], 0.14]);
+    const sumW0 = cols.reduce((s, c) => s + c[1], 0); cols.forEach((c) => c[1] /= sumW0);
+    const per = 24, pages = Math.ceil(ak.rows.length / per);
+    for (let pg = 0; pg < pages; pg++) {
+      topBar("AKP – Aktivpartner" + (pages > 1 ? " (" + (pg + 1) + "/" + pages + ")" : ""));
+      let ay = H - 82;
+      const bh2 = ay - 30;
+      box(M, ay, W - 2 * M, bh2, "AKP – Verträge je Aktivpartner  ·  " + ak.kinds.map((k) => ak.lbl[k]).join("  ·  "));
+      const iw = W - 2 * M - 24; let cx = M + 12; let ty = ay - 36;
+      cols.forEach(([h, w], ci) => { T(h.toUpperCase(), ci <= (hasFh ? 2 : 1) ? cx : cx + w * iw - 4, ty, { bold: true, size: 6.8, color: C.muted, align: ci <= (hasFh ? 2 : 1) ? undefined : "right" }); cx += w * iw; });
+      R(M + 12, ty - 5, iw, 1.2, C.line);
+      const slice = ak.rows.slice(pg * per, pg * per + per);
+      const mxA = Math.max(...ak.rows.map((r) => r.vals[ak.sortK] || 0), 1);
+      const rowVals = (r, i, tot) => {
+        const v = [tot ? "" : String(i + 1), tot ? "Gesamt (" + ak.rows.length + " AKP)" : r.name];
+        if (hasFh) v.push(tot ? "" : (r.fh || ""));
+        ak.kinds.forEach((k) => v.push(tot ? fN(ak.tot[k]) : (r.vals[k] == null ? "–" : fN(r.vals[k]))));
+        if (ak.kinds.includes("monat")) v.push(fN(tot ? ak.tot.vjMonat : r.vjMonat));
+        if (ak.kinds.includes("jahr")) { const cur = tot ? ak.tot.jahr : r.vals.jahr, vj = tot ? ak.tot.vjJahr : r.vjJahr; v.push(fN(vj)); v.push(vj > 0 && cur != null ? ((cur - vj) >= 0 ? "+" : "") + fP((cur - vj) / vj, 0) : "–"); }
+        v.push(tot ? "100 %" : fP(r.anteil, 1));
+        return v;
+      };
+      slice.forEach((r, ri) => {
+        ty -= 16.5; const i = pg * per + ri;
+        if (ri % 2 === 0) R(M + 8, ty - 4.5, iw + 8, 16, C.zebra);
+        const v = rowVals(r, i, false);
+        let xx = M + 12;
+        v.forEach((val, ci) => {
+          const w = cols[ci][1] * iw, left = ci <= (hasFh ? 2 : 1);
+          if (ci === v.length - 1) { RR(xx + 4, ty - 2, Math.max(2, (w - 50) * (r.vals[ak.sortK] || 0) / mxA), 8, 2, C.blue, { op: 0.35 }); }
+          const isDelta = cols[ci][0] === "zum VJ" && val !== "–";
+          let txt = val; if (left) { const maxw = w - 6; while (tw(txt, 8) > maxw && txt.length > 3) txt = txt.slice(0, -2) + "…"; }
+          T(txt, left ? xx : xx + w - 4, ty, { size: 8, bold: ci === 1 || ak.kinds.some((k) => cols[ci][0] === ZW_FOKUS_LBL[k]), color: isDelta ? (val.startsWith("+") ? C.green : C.red) : C.ink, align: left ? undefined : "right" });
+          xx += w;
+        });
+      });
+      if (pg === pages - 1) {
+        ty -= 18; RR(M + 8, ty - 5, iw + 8, 16, 4, C.light);
+        let xx = M + 12; rowVals(null, 0, true).forEach((val, ci) => { const w = cols[ci][1] * iw, left = ci <= (hasFh ? 2 : 1); T(val, left ? xx : xx + w - 4, ty, { size: 8.3, bold: true, align: left ? undefined : "right" }); xx += w; });
+      }
+      T("Tag/Woche nur mit Tagesdaten (ab " + (ak.dailyOk ? "Juli 2026" : "–") + ") · Vorjahr gleicher Zeitraum = bis Stichtag laut Tagesreport · Anteil = Anteil an der Summe aller AKP.", M + 12, 40, { size: 6.8, color: C.muted });
+      footer();
+    }
+  }
+
   // ---------- Details: Monatstabelle + Grundlagen ----------
   topBar("Monatstabelle & Grundlagen");
   y = H - 82;
@@ -753,8 +870,8 @@ async function runScheduled(admin, body, secret) {
       if (!body.force && count && !isDue(sub.interval, t)) { out.push({ sub: sub.id, skipped: "nicht fällig" }); continue; }
       const { data: ex } = await admin.from("fh_ziel_sends").select("id").eq("subscription_id", sub.id).eq("period_key", pk).maybeSingle();
       if (ex && !body.force) { out.push({ sub: sub.id, skipped: "bereits versendet" }); continue; }
-      const ctx = await planContext(admin, plan);
       const fokus = ZW_INTERVAL_FOKUS[sub.interval] || "jahr";
+      const ctx = await planContext(admin, plan, fokus);
       let ai = plan.ai_report || null;
       if (sub.include_ai && apiKey) {
         const r = await runAi(apiKey, aiStats(ctx.model, plan, fokus));
@@ -824,8 +941,8 @@ Deno.serve(async (req) => {
     // Vorschau: genau das PDF, das der automatische Versand verschickt
     const { data: plan } = await admin.from("fh_ziel_plans").select("*").eq("id", body.planId).maybeSingle();
     if (!plan) return json({ error: "Plan nicht gefunden" }, 404);
-    const ctx = await planContext(admin, plan);
     const fokus = ZW_FOKUS_LBL[body.fokus] ? body.fokus : "jahr";
+    const ctx = await planContext(admin, plan, fokus);
     const pdf = await buildPdf(ctx, plan, body.withAi === false ? null : plan.ai_report, fokus);
     return json({ pdfBase64: b64(pdf), filename: `${fokus !== "jahr" ? ZW_BERICHT[fokus].replace("bericht", "") + "_" : ""}Zielauswertung_${slug(ctx.name)}_${ctx.model.stichtag || ""}.pdf` });
   }

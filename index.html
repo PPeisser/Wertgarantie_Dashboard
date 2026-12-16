@@ -18121,6 +18121,47 @@ function zwModel(plan, data) {
     feiertage: days.filter((x) => x.why === "feiertag" && (plan.open_days || {})[String(zwParse(x.d).getUTCDay())] !== "closed").length,
   };
 }
+// AKP-Tabelle (Nutzervorgabe 17.12.2026): Verträge je AKP für die gewählten
+// Zeiträume (tag/woche/monat/jahr) plus Vorjahr und Anteil. "versand" =
+// gleich wie der Versandzeitraum bzw. der gewählte Fokus (Nutzervorgabe 17.12.2026).
+// akps: [{nr, name, fh, daily:{iso:n}, monthly:{ym:n}, lj, vj}]
+const ZW_AKP_KINDS = ["tag", "woche", "monat", "jahr"];
+const ZW_AKP_ALL = ["tag", "woche", "monat", "quartal", "jahr"];
+function zwAkpKinds(sel, fokus) {
+  const s = new Set((sel || []).filter((k) => k !== "versand"));
+  if ((sel || []).includes("versand")) s.add(ZW_AKP_ALL.includes(fokus) ? fokus : "jahr");
+  return ZW_AKP_ALL.filter((k) => s.has(k));
+}
+function zwAkpTable(m, akps, kinds, dailyFrom, fokus) {
+  kinds = zwAkpKinds(kinds, fokus);
+  if (!kinds.length || !m.stichtag) return null;
+  const cut = m.stichtag, y = m.jahr, P = m.periods || {};
+  const dailyOk = !!(dailyFrom && cut >= dailyFrom);
+  const sumD = (d, a, b) => { let s = 0; for (const [k, v] of Object.entries(d || {})) if (k >= a && k <= b) s += +v || 0; return s; };
+  const ym = cut.slice(0, 7), ymVj = (y - 1) + cut.slice(4, 7);
+  const rows = (akps || []).map((a) => {
+    const mo = a.monthly || {}, vals = {};
+    for (const k of kinds) {
+      if (k === "tag") vals.tag = dailyOk ? (+(a.daily || {})[cut] || 0) : null;
+      else if (k === "woche") vals.woche = dailyOk && P.woche && P.woche.von >= dailyFrom ? sumD(a.daily, P.woche.von, cut) : null;
+      else if (k === "monat") vals.monat = +mo[ym] || 0;
+      else if (k === "quartal") { const q0 = Math.floor((+cut.slice(5, 7) - 1) / 3) * 3; let s = 0; for (let i = q0; i < q0 + 3; i++) { const k2 = y + "-" + String(i + 1).padStart(2, "0"); if (k2 <= ym) s += +mo[k2] || 0; } vals.quartal = s; }
+      else vals.jahr = a.lj != null ? +a.lj : Object.entries(mo).reduce((s, [k2, v]) => (k2.slice(0, 4) === String(y) && k2 <= ym ? s + (+v || 0) : s), 0);
+    }
+    let vjJahr = a.vj != null ? +a.vj : null;
+    if (vjJahr == null) vjJahr = Object.entries(mo).reduce((s, [k2, v]) => (k2.slice(0, 4) === String(y - 1) && k2 <= ymVj ? s + (+v || 0) : s), 0);
+    return { nr: a.nr, name: a.name || a.nr, fh: a.fh || null, vals, vjMonat: +mo[ymVj] || 0, vjJahr };
+  }).filter((r) => kinds.some((k) => r.vals[k]) || r.vjJahr || r.vjMonat);
+  const sortK = kinds.includes("jahr") ? "jahr" : kinds[kinds.length - 1];
+  rows.sort((a, b) => (b.vals[sortK] || 0) - (a.vals[sortK] || 0) || String(a.name).localeCompare(String(b.name)));
+  const tot = {};
+  kinds.forEach((k) => { tot[k] = rows.reduce((s, r) => s + (r.vals[k] || 0), 0); });
+  tot.vjMonat = rows.reduce((s, r) => s + r.vjMonat, 0);
+  tot.vjJahr = rows.reduce((s, r) => s + (r.vjJahr || 0), 0);
+  rows.forEach((r) => { r.anteil = tot[sortK] > 0 ? (r.vals[sortK] || 0) / tot[sortK] : null; });
+  const lbl = { tag: P.tag ? P.tag.label : "Tag", woche: P.woche ? P.woche.label : "Woche", monat: P.monat ? P.monat.label : "Monat", quartal: P.quartal ? P.quartal.label : "Quartal", jahr: "Jahr " + y };
+  return { kinds, sortK, rows, tot, lbl, dailyOk };
+}
 // ===== Ende Rechenkern =====
 
 /* ---------- Zielauswertung erfassen (Nutzervorgabe 16.12.2026) ----------
@@ -18178,6 +18219,31 @@ function zwDataFor(p){
   return {stichtag:s.vortag||null, lj:allIn?lj:null, vjSame:allIn?vj:null, monthly, daily, dailyFrom:zwDailyFrom()};
 }
 function zwModelFor(plan){ return zwModel(plan,zwDataFor(plan)); }
+// AKP der Händler eines Plans (Tageseinspielung + AKP-Kontaktdatenbank)
+function zwAkpsFor(p){
+  const nrs=new Set(zwMembers(p)), grp=zwScope(p)!=="fh", byNr={};
+  for(const a of (state.latest&&state.latest.akp)||[]) if(a&&a.nr&&nrs.has(resolveFhDup(a.fhNr))) byNr[a.nr]={nr:a.nr,name:a.name||a.nr,fhNr:resolveFhDup(a.fhNr),lj:a.lj,vj:a.vj,bulk:null};
+  for(const [nr,a] of Object.entries(akpContactsIndex||{})) if(a&&!a.gesperrt_am&&nrs.has(a.fh_nr)){ const ex=byNr[nr]||(byNr[nr]={nr,fhNr:a.fh_nr,lj:null,vj:null}); ex.name=ex.name||[a.vorname,a.nachname].filter(Boolean).join(" ")||a.firma||nr; ex.bulk=a.prod_monthly||{}; }
+  return Object.values(byNr).map(a=>({nr:a.nr,name:a.name,fh:grp?(fhResolveNameOrt(a.fhNr).name||a.fhNr):null,daily:(state.dailyAKP&&state.dailyAKP[a.nr])||{},
+    monthly:mergedMonthlyFromDaily(state.dailyAKP&&state.dailyAKP[a.nr],a.bulk),lj:a.lj!=null?a.lj:null,vj:a.vj!=null?a.vj:null}));
+}
+function zwAkpTableFor(p,m){ const k=Array.isArray(p.akp_periods)?p.akp_periods:["monat","jahr"]; return k.length?zwAkpTable(m,zwAkpsFor(p),k,zwDailyFrom(),zwFokus):null; }
+function zwAkpHtml(p,m){
+  const k=Array.isArray(p.akp_periods)?p.akp_periods:["monat","jahr"];
+  if(!k.length) return "";
+  if(!akpContactsIndex){ loadAkpContactsIndex().then(()=>{ if(!$("zielModal").classList.contains("hidden")&&zwTab==="analyse"&&zwCur&&zwCur.id===p.id) zwRenderAnalyse(); }); }
+  const t=zwAkpTableFor(p,m);
+  if(!t||!t.rows.length) return `<div class="zw-box" style="margin-top:14px"><h4>👥 AKP – Aktivpartner</h4><div class="empty-note">${akpContactsIndex?"Keine AKP mit Produktion gefunden.":"AKP werden geladen …"}</div></div>`;
+  const hasFh=t.rows.some(r=>r.fh), mx=Math.max(...t.rows.map(r=>r.vals[t.sortK]||0),1);
+  const vjCell=(cur,vj)=>vj>0&&cur!=null?`<span style="color:${cur>=vj?"#1E9E5A":"#D64545"};font-weight:800">${cur>=vj?"+":""}${zwP((cur-vj)/vj,0)}</span>`:"–";
+  return `<div class="zw-box" style="margin-top:14px;overflow-x:auto"><h4>👥 AKP – Aktivpartner <span style="font-weight:600;color:var(--muted);font-size:11.5px">· ${t.kinds.map(x=>escapeHtml(t.lbl[x])).join(" · ")}</span></h4>
+    <table class="zw-tbl"><thead><tr><th>#</th><th style="text-align:left">AKP</th>${hasFh?'<th style="text-align:left">Händler</th>':""}${t.kinds.map(x=>`<th>${ZW_FOKUS_LBL[x]}</th>`).join("")}${t.kinds.includes("monat")?"<th>VJ Monat</th>":""}${t.kinds.includes("jahr")?"<th>VJ gl. Zeitr.</th><th>zum VJ</th>":""}<th style="min-width:130px">Anteil ${ZW_FOKUS_LBL[t.sortK]}</th></tr></thead><tbody>
+    ${t.rows.map((r,i)=>`<tr><td style="color:var(--muted)">${i+1}</td><td style="text-align:left"><a href="#" class="zw-akp" data-nr="${escapeHtml(r.nr)}" style="font-weight:800;color:var(--wg-navy)">${escapeHtml(r.name)}</a></td>${hasFh?`<td style="text-align:left;font-size:11.5px;color:var(--muted)">${escapeHtml(r.fh||"")}</td>`:""}
+      ${t.kinds.map(x=>`<td><b>${r.vals[x]==null?"–":zwF(r.vals[x])}</b></td>`).join("")}${t.kinds.includes("monat")?`<td>${zwF(r.vjMonat)}</td>`:""}${t.kinds.includes("jahr")?`<td>${zwF(r.vjJahr)}</td><td>${vjCell(r.vals.jahr,r.vjJahr)}</td>`:""}
+      <td><div style="display:flex;align-items:center;gap:6px;justify-content:flex-end"><div style="flex:1;height:8px;background:#EEF3F7;border-radius:4px;overflow:hidden"><div style="height:100%;width:${(r.vals[t.sortK]||0)/mx*100}%;background:#009FE3"></div></div><span style="min-width:42px">${zwP(r.anteil)}</span></div></td></tr>`).join("")}
+    <tr class="tot"><td></td><td style="text-align:left">Gesamt (${t.rows.length} AKP)</td>${hasFh?"<td></td>":""}${t.kinds.map(x=>`<td>${zwF(t.tot[x])}</td>`).join("")}${t.kinds.includes("monat")?`<td>${zwF(t.tot.vjMonat)}</td>`:""}${t.kinds.includes("jahr")?`<td>${zwF(t.tot.vjJahr)}</td><td>${vjCell(t.tot.jahr,t.tot.vjJahr)}</td>`:""}<td>100 %</td></tr></tbody></table>
+    <div style="font-size:11px;color:var(--muted);margin-top:6px">Tag/Woche nur mit Tagesdaten (ab ${fmtDate(zwDailyFrom())}). Name antippen = AKP-PopUp. Welche Zeiträume angezeigt werden, stellst du unter ⚙ Einstellungen ein.</div></div>`;
+}
 function zwBetreuerNr(nr){ return fhEmpFor(nr)||(fhContactsAllIndex&&fhContactsAllIndex[nr]&&fhContactsAllIndex[nr].gl)||null; }
 function zwBetreuer(p){
   if(typeof p!=="object") return zwBetreuerNr(p);
@@ -18262,7 +18328,7 @@ function zwRenderList(){
 }
 async function zwOpenPlan(plan,tab,prefill){
   const curY=(state.latest&&state.latest.jahr)||new Date().getFullYear();
-  zwCur=plan?JSON.parse(JSON.stringify(plan)):{id:null,scope:"fh",scope_key:null,fh_nr:null,jahr:curY,ziel:null,open_days:zwDefaultOpenDays(),urlaub:[],gewichtung:"saison",note:"",...(prefill||{})};
+  zwCur=plan?JSON.parse(JSON.stringify(plan)):{id:null,scope:"fh",scope_key:null,fh_nr:null,jahr:curY,ziel:null,open_days:zwDefaultOpenDays(),urlaub:[],gewichtung:"saison",akp_periods:["monat","jahr"],note:"",...(prefill||{})};
   zwContact=null;
   $("zwList").classList.add("hidden"); $("zwDetail").classList.remove("hidden");
   $("zwBackBtn").classList.remove("hidden");
@@ -18431,8 +18497,16 @@ function zwRenderAnalyse(){
       <div class="zw-box"><h4>Jahreskalender – Tagesziele</h4><div style="overflow-x:auto">${zwHeatmap(m)}</div></div>
     </div>
     <div class="zw-box" style="margin-top:14px;overflow-x:auto"><h4>Monatstabelle</h4>${zwMonthTable(m)}</div>
+    ${zwAkpHtml(zwCur,m)}
     <div class="zw-box" style="margin-top:14px" id="zwAiBox">${zwAiHtml(ai)}</div>`;
   document.querySelectorAll("#zwPane .zw-fok").forEach(b=>b.onclick=()=>{ zwFokus=b.dataset.f; zwRenderAnalyse(); });
+  document.querySelectorAll("#zwPane .zw-akp").forEach(a=>a.onclick=(e)=>{
+    e.preventDefault();
+    // AKP-PopUp (z 65) liegt sonst hinter der Zielauswertung (z 69)
+    const md=$("akpContactModal"); md.style.zIndex="72";
+    $("acClose").addEventListener("click",()=>{ md.style.zIndex=""; },{once:true});
+    openAkpContact(a.dataset.nr,a.textContent);
+  });
 }
 function zwItemsChart(items){
   const W=640,H=250,L=34,B=34,T=14,cw=W-L-10,ch=H-B-T;
@@ -18590,6 +18664,15 @@ async function zwExportExcel(){
     m.days.forEach((x,i)=>{ cum+=x.t; const row=s4.getRow(5+i);
       row.values=[fmtDate(x.d),ZW_DAY_NAMES[zwParse(x.d).getUTCDay()],x.why==="urlaub"?(x.label||"Betriebsurlaub"):x.why==="feiertag"?"Feiertag":x.why==="geschlossen"?"geschlossen":x.why==="halb"?"halber Tag":"geöffnet",x.w,+x.t.toFixed(3),+cum.toFixed(2),daily[x.d]!=null?daily[x.d]:null];
       if(!x.w) row.eachCell(c=>c.font={color:{argb:"FF9AA9B5"}}); });
+    const at=zwAkpTableFor(zwCur,m);
+    if(at&&at.rows.length){
+      const hasFh=at.rows.some(r=>r.fh);
+      const cols=[["#",5],["AKP",28]].concat(hasFh?[["Händler",28]]:[]).concat(at.kinds.map(k=>[at.lbl[k],16])).concat(at.kinds.includes("monat")?[["VJ Monat",11]]:[]).concat(at.kinds.includes("jahr")?[["VJ gl. Zeitraum",15]]:[]).concat([["Anteil",10]]);
+      const s5=wb.addWorksheet("AKP");
+      head(s5,cols,"AKP – Aktivpartner");
+      at.rows.forEach((r,i)=>{ const row=s5.getRow(5+i); row.values=[i+1,r.name].concat(hasFh?[r.fh||""]:[]).concat(at.kinds.map(k=>r.vals[k])).concat(at.kinds.includes("monat")?[r.vjMonat]:[]).concat(at.kinds.includes("jahr")?[r.vjJahr]:[]).concat([r.anteil]); row.getCell(cols.length).numFmt="0.0%"; });
+      const tr2=s5.getRow(5+at.rows.length); tr2.values=["","Gesamt"].concat(hasFh?[""]:[]).concat(at.kinds.map(k=>at.tot[k])).concat(at.kinds.includes("monat")?[at.tot.vjMonat]:[]).concat(at.kinds.includes("jahr")?[at.tot.vjJahr]:[]).concat([1]); tr2.font={bold:true}; tr2.getCell(cols.length).numFmt="0%";
+    }
     const buf=await wb.xlsx.writeBuffer();
     await finalizeExcel(new Blob([buf],{type:XLSX_MIME}),"Zielauswertung_"+asciiFilenamePart(no.name||zwKey(zwCur))+"_"+m.jahr+".xlsx");
   }catch(e){ toast("Excel fehlgeschlagen: "+(e.message||e)); pdfSendTarget=null; }
@@ -18630,6 +18713,8 @@ function zwRenderSetup(){
     <div class="zw-fld">Gewichtung
       <label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-weight:700"><input type="radio" name="zwGew" value="saison" style="width:16px;height:16px;margin:0"${p.gewichtung!=="gleich"?" checked":""}> Wertgarantie-Saison – 71 % bis 30.09., 29 % im Q4 (empfohlen)</label>
       <label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-weight:700"><input type="radio" name="zwGew" value="gleich" style="width:16px;height:16px;margin:0"${p.gewichtung==="gleich"?" checked":""}> gleichmäßig auf alle Öffnungstage</label></div>
+    <div class="zw-fld">AKP (Aktivpartner) in der Auswertung <span style="font-weight:600">– Zeiträume ankreuzen; keine Auswahl = AKP ausgeblendet</span>
+      <div class="zw-days" id="zwAkpSel">${[...ZW_AKP_KINDS,"versand"].map(k=>`<div class="zw-day ${(p.akp_periods||[]).includes(k)?"full":""}" data-k="${k}" style="min-width:auto;padding:7px 12px"${k==="versand"?' title="Zeitraum wie der Versand-Rhythmus (täglich = Tag, wöchentlich = Woche, monatlich = Monat, quartalsweise = Quartal) bzw. wie der gewählte Fokus in der Auswertung"':""}>${k==="versand"?"📧 wie Versandzeitraum":ZW_FOKUS_LBL[k]}</div>`).join("")}</div></div>
     <label class="zw-fld">Notiz<textarea id="zwNote" rows="2" placeholder="optional">${escapeHtml(p.note||"")}</textarea></label>
     <div class="error" id="zwHint"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -18675,6 +18760,9 @@ function zwRenderSetup(){
   ["zwZiel","zwJahr","zwNote"].forEach(id=>$(id).oninput=preview);
   $("zwJahr").onchange=()=>{ read(); zwRenderSetup(); };
   document.querySelectorAll('input[name="zwGew"]').forEach(r=>r.onchange=preview);
+  $("zwAkpSel").querySelectorAll("[data-k]").forEach(el=>el.onclick=()=>{
+    const k=el.dataset.k, cur=new Set(p.akp_periods||[]); if(cur.has(k)) cur.delete(k); else cur.add(k);
+    p.akp_periods=[...ZW_AKP_KINDS,"versand"].filter(x=>cur.has(x)); el.classList.toggle("full",cur.has(k)); });
   document.querySelectorAll(".zw-sugg").forEach(b=>b.onclick=()=>{ $("zwZiel").value=b.dataset.v; preview(); });
   if($("zwFhChange")) $("zwFhChange").onclick=()=>{ read(); p.fh_nr=null; p.scope_key=null; zwSetTitle(); zwRenderSetup(); };
   if($("zwScopeSel")) $("zwScopeSel").querySelectorAll("[data-s]").forEach(el=>el.onclick=()=>{ read(); p.scope=el.dataset.s; p.fh_nr=null; p.scope_key=null; zwSetTitle(); zwRenderSetup(); });
@@ -18702,7 +18790,7 @@ async function zwSavePlan(read){
   if(ur.some(u=>!u.von||!u.bis||u.bis<u.von)){ $("zwHint").textContent="Bitte beim Betriebsurlaub Von- und Bis-Datum prüfen."; return; }
   if(!Object.values(p.open_days||{}).some(v=>v!=="closed")){ $("zwHint").textContent="Mindestens ein Öffnungstag ist nötig."; return; }
   $("zwHint").textContent=""; $("zwSave").disabled=true;
-  const row={scope:zwScope(p),scope_key:zwKey(p),fh_nr:zwScope(p)==="fh"?zwKey(p):null,jahr:p.jahr,ziel:p.ziel,open_days:p.open_days,urlaub:ur,gewichtung:p.gewichtung,note:p.note,updated_at:new Date().toISOString(),updated_by:supaUser.id};
+  const row={scope:zwScope(p),scope_key:zwKey(p),fh_nr:zwScope(p)==="fh"?zwKey(p):null,jahr:p.jahr,ziel:p.ziel,open_days:p.open_days,urlaub:ur,gewichtung:p.gewichtung,akp_periods:p.akp_periods||[],note:p.note,updated_at:new Date().toISOString(),updated_by:supaUser.id};
   try{
     let res;
     if(p.id) res=await sb.from("fh_ziel_plans").update(row).eq("id",p.id).select().single();
