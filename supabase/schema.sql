@@ -1194,3 +1194,12 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 -- gl_neu_ab leeren, wenn gl_neu_ab <= heute Wien); RPC gl_neu_schedule(
 -- p_gl_neu text|null, p_ab date|null) nur Admins; pg_cron 'gl-neu-apply-due'
 -- stündlich (:15).
+
+-- 16.12.2026 History (Migration change_history): Tabelle change_history
+-- (entity_type fh|akp|employee, entity_id, field, old/new_value, changed_at,
+-- changed_by/_name, source, note, dedupe_key unique, edited_at/_by).
+-- Trigger log_change_history() auf fh_contacts/akp_contacts/employees
+-- (überwachte Stammdatenspalten). RLS: lesen/anlegen authenticated,
+-- ändern/löschen nur Admins. gl_neu_apply_due() setzt Quelle
+-- 'Übernahme GL NEU'. Betreuer laut Tagesreport = field 'betreuer_report'
+-- (Client protokolliert je Einspielung, dedupe_key rep:fh:<nr>:<vortag>).

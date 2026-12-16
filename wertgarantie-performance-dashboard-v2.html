@@ -550,6 +550,15 @@ td .betr{font-size:11px;color:var(--muted)}
 #akpModal,#akpContactModal{z-index:65}
 #betreuungModal{z-index:60}
 #glNeuModal{z-index:60}
+#historyModal{z-index:75}
+.hist-tbl{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}
+.hist-tbl th{text-align:left;font-size:10px;font-weight:800;color:var(--muted);padding:6px;border-bottom:2px solid var(--line);white-space:normal}
+.hist-tbl td{padding:6px;border-bottom:1px solid var(--line);vertical-align:top;white-space:normal;word-break:break-word;text-align:left;color:var(--ink)}
+.hist-tbl .old{color:var(--muted);text-decoration:line-through}
+.hist-tbl .src{font-size:10.5px;color:var(--muted)}
+.hist-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;background:var(--panel-2,#F3F7FA);border-radius:10px;padding:10px;margin:8px 0}
+.hist-form label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;font-weight:700;color:var(--muted)}
+.hist-form input,.hist-form select{font-size:13px!important;text-align:left!important;padding:6px 8px!important}
 .mp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .mp-grid label{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:12.5px;color:var(--muted)}
 .mp-grid .mp-wide{grid-column:1/-1}
@@ -1073,6 +1082,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
         </div>
         <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" class="hidden" multiple>
         <select id="mitarbeiter" title="Mitarbeiter wählen"></select>
+        <button class="btn btn-ghost hidden" id="empHistoryBtn" title="History dieses Mitarbeiters" style="padding:7px 10px">🕘</button>
       </div>
     </div>
     <div class="controls no-print">
@@ -1372,6 +1382,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
       <span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <h3 id="fhName" style="margin:0">Fachhändler</h3>
         <button class="btn btn-ghost hidden" id="fhFilialGruppeBtn" style="padding:4px 9px;font-size:11.5px">🏬 Alle Filialen ⤢</button>
+        <button class="btn btn-ghost hidden hist-btn" id="fhHistoryBtn" style="padding:4px 9px;font-size:11.5px">🕘 History</button>
       </span>
       <button class="btn btn-ghost" id="fhClose" style="padding:7px 12px">✕ Schließen</button>
     </div>
@@ -1440,7 +1451,6 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
         <div><label class="ac-lbl" for="fhBetreuerEdit">Betreuer</label>
           <select id="fhBetreuerEdit"></select>
         </div>
-        <div id="fhGlNeuEditRow" class="hidden"><span class="ac-lbl">Gebietsleiter NEU</span><div class="ac-val" id="fhGlNeuEdit">–</div></div>
         <div><label class="ac-lbl" for="fhHauptzweigEdit">Hauptzweig</label>
           <select id="fhHauptzweigEdit"><option value="">–</option><option value="Akustik">Akustik</option><option value="Grüne Ware">Grüne Ware</option><option value="Industrie">Industrie</option><option value="IT">IT</option><option value="Küchenhandel">Küchenhandel</option><option value="Kundendienst">Kundendienst</option><option value="Makler">Makler</option><option value="Mobilfunk">Mobilfunk</option><option value="Optik">Optik</option><option value="Projekt">Projekt</option><option value="Sonstiges">Sonstiges</option><option value="Uhrenhandel">Uhrenhandel</option><option value="Vollsortiment">Vollsortiment</option></select>
         </div>
@@ -1454,6 +1464,14 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
         <div id="fhClubNrFields" class="hidden" style="margin-top:8px;max-width:260px">
           <label class="ac-lbl" for="fhClubNrEdit">Mitgliedsnummer</label>
           <input id="fhClubNrEdit" autocomplete="off" placeholder="Mitgliedsnummer">
+        </div>
+      </div>
+      <div id="fhGlNeuEditRow" class="hidden" style="margin-top:14px">
+        <label class="nw-check" for="fhGlNeuChk"><input type="checkbox" id="fhGlNeuChk"> Gebietsleiter NEU aktivieren</label>
+        <div id="fhGlNeuFields" class="hidden" style="margin-top:8px;max-width:340px">
+          <label class="ac-lbl" for="fhGlNeuSelEdit">Gebietsleiter NEU</label>
+          <select id="fhGlNeuSelEdit"></select>
+          <div id="fhGlNeuAbInfo" style="font-size:11.5px;color:var(--muted);margin-top:4px"></div>
         </div>
       </div>
       <div style="margin-top:14px">
@@ -1770,6 +1788,27 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
   </div>
 </div>
 
+<!-- History (Nutzervorgabe 16.12.2026) -->
+<div class="modal-bg hidden" id="historyModal">
+  <div class="modal wide" style="max-width:1100px">
+    <div style="display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-bottom:4px">
+      <h3 id="histTitle" style="margin:0">🕘 History</h3>
+      <button class="btn btn-ghost" id="historyClose" style="padding:7px 12px">✕ Schließen</button>
+    </div>
+    <div id="histSub" style="font-size:12.5px;color:var(--muted);margin-bottom:10px"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+      <select id="histFilter" style="width:auto;padding:6px 10px;font-size:13px;font-weight:700">
+        <option value="all">Alle Änderungen</option>
+        <option value="betreuer">Betreuer &amp; Zuordnungen</option>
+        <option value="stamm">Sonstige Stammdaten</option>
+      </select>
+      <button class="btn btn-blue hidden" id="histAddBtn" style="padding:6px 12px;font-size:12.5px">+ Eintrag</button>
+    </div>
+    <div id="histForm" class="hidden"></div>
+    <div id="histBody" style="max-height:62vh;overflow:auto"></div>
+  </div>
+</div>
+
 <!-- Akquiseübersicht (Nutzervorgabe 14.12.2026), Header-Button -->
 <div class="modal-bg hidden" id="akqOverviewModal">
   <div class="modal wide" style="max-width:1320px">
@@ -1824,6 +1863,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
     <div style="display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-bottom:2px">
       <span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <h3 id="acName" style="margin:0">AKP</h3>
+        <button class="btn btn-ghost hidden hist-btn" id="acHistoryBtn" style="padding:4px 9px;font-size:11.5px">🕘 History</button>
       </span>
       <button class="btn btn-ghost" id="acClose" style="padding:7px 12px">✕ Schließen</button>
     </div>
@@ -2321,6 +2361,14 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
         <input type="checkbox" id="mitarbeiterProfilEnabledChk" style="width:17px;height:17px;flex-shrink:0">
         Mitarbeiter-Profil (Klick auf den Namen im Header)
       </label>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;background:var(--panel-2,#F3F7FA);border-radius:8px;padding:8px 12px;width:fit-content" title="History-Button bei Fachhändler, AKP und Mitarbeiter: alle Änderungen mit Datum, vorher/nachher und wer geändert hat. Bearbeiten nur Admins.">
+        <input type="checkbox" id="historyEnabledChk" style="width:17px;height:17px;flex-shrink:0">
+        History (Änderungsverlauf FH / AKP / Mitarbeiter)
+      </label>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-4px 0 0 24px">
+        <button type="button" class="btn btn-ghost" id="historyBackfillBtn" style="padding:6px 12px;font-size:12px" title="Frühere Betreuer/Zuordnungen aus den gespeicherten Tagesreports nachtragen">📥 History: alte Daten einlesen</button>
+        <span id="historyBackfillInfo" style="font-size:12px;color:var(--muted)"></span>
+      </div>
       <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;background:var(--panel-2,#F3F7FA);border-radius:8px;padding:8px 12px;width:fit-content">
         <input type="checkbox" id="deckungsgradEnabledChk" style="width:17px;height:17px;flex-shrink:0">
         Deckungsgrad-Ampel (FH-Ansicht)
@@ -2892,6 +2940,9 @@ let akqOverviewEnabled = false, akqOverviewScope = "admins";
 // Gebietsleiter NEU (Nutzervorgabe 15.12.2026): Admin-Schalter
 // dashboard_kv "gl_neu_enabled" + Sichtbarkeit "gl_neu_scope". Standard aus.
 let glNeuEnabled = false, glNeuScope = "admins";
+// History (Nutzervorgabe 16.12.2026): Änderungsverlauf FH/AKP/Mitarbeiter,
+// dashboard_kv "history_enabled". Lesen alle, bearbeiten nur Admins.
+let historyEnabled = false;
 // Mitarbeiter-Profil per Klick auf den Namen im Header (15.12.2026),
 // Admin-Schalter dashboard_kv "mitarbeiter_profil_enabled". Standard aus.
 let mitarbeiterProfilEnabled = false;
@@ -3558,6 +3609,7 @@ async function loadEmployeesAdmin(){
         <input class="em-az" type="number" value="${e.akq_staffel_ziel}" title="Akquisestufen-Ziel" style="width:110px;border:2px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit">
         <span style="font-size:11px;color:${e.active?"var(--pos)":"var(--neg)"}">${e.active?"aktiv":"deaktiviert"}${e.admin_only?" · admin-only":""}</span>
         <button class="btn btn-ghost em-toggle" style="padding:6px 10px;font-size:12px">${e.active?"Deaktivieren":"Aktivieren"}</button>
+        ${historyEnabled?`<button class="btn btn-ghost em-history" data-name="${escapeHtml(e.name)}" style="padding:6px 10px;font-size:12px">🕘 History</button>`:""}
       </div>
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted)">
         <span style="font-weight:700">Ziele:</span>
@@ -3565,6 +3617,7 @@ async function loadEmployeesAdmin(){
       </div>
     </div>
   `).join("") || "<p style='color:var(--muted)'>Keine Mitarbeiter.</p>";
+  box.querySelectorAll(".em-history").forEach(b=>b.onclick=()=>openHistory("employee",b.dataset.name,b.dataset.name));
   box.querySelectorAll(".em-goal").forEach(chk=>{
     chk.addEventListener("change",async e=>{
       const row=e.target.closest("[data-id]"), id=row.dataset.id;
@@ -3636,6 +3689,7 @@ function openAdminModal(){
   $("akqOverviewEnabledChk").checked=akqOverviewEnabled;
   $("akqOverviewScopeSel").value=akqOverviewScope;
   $("glNeuEnabledChk").checked=glNeuEnabled;
+  $("historyEnabledChk").checked=historyEnabled;
   $("glNeuScopeSel").value=glNeuScope;
   $("mitarbeiterProfilEnabledChk").checked=mitarbeiterProfilEnabled;
   $("deckungsgradEnabledChk").checked=deckungsgradEnabled;
@@ -6506,6 +6560,7 @@ async function handleFilesLocked(files){
     const snap=parseAuswertung(wb);
     if(snap){
       lastImportBackupId=await createImportBackup(snap,file.name,null);
+      await logReportBetreuer(snap);
       mergeSnapshot(snap); await syncAkpContacts(snap); await syncFhContacts(snap); okCount++;
       importedFilenames.push(file.name);
       if(snap.akq&&snap.akq.length) akqImported=true;
@@ -6608,6 +6663,7 @@ async function processPendingImports(){
         const snap=parseAuswertung(wb);
         if(snap){
           importBackupId=await createImportBackup(snap,row.filename,row.id);
+          await logReportBetreuer(snap);
           mergeSnapshot(snap); await syncAkpContacts(snap); await syncFhContacts(snap);
           snapCount++; importType="auswertung"; importVortag=snap.vortag;
           if(snap.akq&&snap.akq.length) akqImported=true;
@@ -8988,7 +9044,7 @@ async function loadAll(){
     "wg-state","wg-goals","performance_dialog_enabled","performance_dialog_admin_enabled",
     "chefgespraech_enabled","kooperationsgespraech_enabled","auswertung_enabled","fh_ziel_enabled",
     "auswertung_send_employee_allowed","auswertung_send_external_allowed",
-    "fh_search_enabled","akp_peer_compare_enabled","akp_daily_enabled","betreuungsliste_enabled","akq_overview_enabled","akq_overview_scope","gl_neu_enabled","gl_neu_scope","mitarbeiter_profil_enabled","karteileichen_jahre","karteileichen_review_fh",
+    "fh_search_enabled","akp_peer_compare_enabled","akp_daily_enabled","betreuungsliste_enabled","akq_overview_enabled","akq_overview_scope","gl_neu_enabled","gl_neu_scope","history_enabled","mitarbeiter_profil_enabled","karteileichen_jahre","karteileichen_review_fh",
     "karteileichen_review_akp","deckungsgrad_enabled","deckungsgrad_visible_metrics",
     "emp_ranking_enabled","stornoquoten_enabled","miete_last_import","akq_import_notify_enabled",
     "perf_ergaenzungen_enabled","akquisequote_at_enabled","neunwochen_all_enabled","trainerbetreuung_enabled"
@@ -9010,6 +9066,7 @@ async function loadAll(){
   akqOverviewEnabled=kv["akq_overview_enabled"]==="1";
   akqOverviewScope=kv["akq_overview_scope"]==="all"?"all":"admins";
   glNeuEnabled=kv["gl_neu_enabled"]==="1";
+  historyEnabled=kv["history_enabled"]==="1";
   glNeuScope=kv["gl_neu_scope"]==="all"?"all":"admins";
   mitarbeiterProfilEnabled=kv["mitarbeiter_profil_enabled"]==="1";
   karteileichenJahre=parseInt(kv["karteileichen_jahre"])||3;
@@ -9134,6 +9191,7 @@ function badge(diff,pct){
 }
 
 function render(){
+  historyUiSync();
   const has=hasData();
   $("emptyState").classList.toggle("hidden",has);
   $("dash").classList.toggle("hidden",!has);
@@ -14943,7 +15001,7 @@ async function saveFhContact(){
   const glNeuVal=glNeuSel?(($("fhGlNeuChk")&&$("fhGlNeuChk").checked)?(glNeuSel.value||null):null):undefined;
   if(glNeuSel&&$("fhGlNeuChk").checked&&!glNeuVal){ $("fhSaveHint").textContent="Bitte beim Gebietsleiter NEU einen Namen wählen oder das Häkchen entfernen."; return; }
   const glNeuPatch=glNeuVal!==undefined&&glNeuVal!==(fhContactCurrent.gl_neu||null)
-    ?{gl_neu:glNeuVal,gl_neu_updated_at:new Date().toISOString(),gl_neu_updated_by:(supaUser&&supaUser.id)||null}:{};
+    ?{gl_neu:glNeuVal,...(glNeuVal?{}:{gl_neu_ab:null}),gl_neu_updated_at:new Date().toISOString(),gl_neu_updated_by:(supaUser&&supaUser.id)||null}:{};
   $("fhSaveBtn").disabled=true;
   const {error}=await sb.from("fh_contacts").upsert({...glNeuPatch,
     fh_nr:fhNr,name,strasse,plz,ort,telefon,email,ansprechpartner,ansprechpartner_email,homepage,segmentierung,kooperation,akq_gl,hauptzweig,letzter_besuch,neunwochen_erledigt,club_weiss_mitglied,club_weiss_mitgliedsnummer,sonstige_infos,weitere_zuordnung,filialbetriebe,ziel,
@@ -14957,7 +15015,7 @@ async function saveFhContact(){
   // ein AKQ-Eintrag existiert, auch fhAkqIndex (Akquiseliste-Betreuer-
   // Anzeigen) - sonst zeigt sich der gerade gesetzte Betreuer erst nach einem
   // Reload (gleiches Muster wie ort/filialbetriebe/weitereZuordnung unten).
-  if("gl_neu" in glNeuPatch){ fhContactCurrent.gl_neu=glNeuPatch.gl_neu; if(glNeuMap){ if(glNeuPatch.gl_neu) glNeuMap[fhNr]=glNeuPatch.gl_neu; else delete glNeuMap[fhNr]; } }
+  if("gl_neu" in glNeuPatch){ fhContactCurrent.gl_neu=glNeuPatch.gl_neu; if("gl_neu_ab" in glNeuPatch) fhContactCurrent.gl_neu_ab=null; if(glNeuMap){ if(glNeuPatch.gl_neu) glNeuMap[fhNr]=glNeuPatch.gl_neu; else delete glNeuMap[fhNr]; } }
   if(fhAkqIndex[fhNr]) fhAkqIndex[fhNr].gl=akq_gl;
   // fhManualNameIndex live nachziehen (statt erst beim nächsten
   // loadFhContactsIndicesAll-Refresh) - sonst zeigt z.B. das Miete-PopUp den
@@ -17719,14 +17777,18 @@ async function glNeuSwitch(cancel){
 function renderFhGlNeu(){
   const vis=glNeuVisible();
   const c=fhContactCurrent||{}, cur=c.gl_neu||"";
+  // Ansicht: nur wenn beim Händler ein GL NEU gesetzt ist (reiner Text)
   const vRow=$("fhGlNeuRow"); if(vRow) vRow.classList.toggle("hidden",!(vis&&cur));
   if(vis&&cur) $("fhGlNeuView").textContent=cur+(c.gl_neu_ab?` · übernimmt ab ${fmtDate(c.gl_neu_ab)}`:"");
-  const eRow=$("fhGlNeuEditRow"); const canEdit=vis&&myRole==="admin";
-  if(eRow) eRow.classList.toggle("hidden",!canEdit);
+  // Stammdaten bearbeiten: Häkchen wie "Weitere Zuordnung" (nur Admins)
+  const canEdit=vis&&myRole==="admin";
+  $("fhGlNeuEditRow").classList.toggle("hidden",!canEdit);
   if(!canEdit) return;
-  $("fhGlNeuEdit").innerHTML=`<label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;cursor:pointer;margin-bottom:6px"><input type="checkbox" id="fhGlNeuChk" style="width:17px!important;height:17px;flex-shrink:0;margin:0"${cur?" checked":""}> Gebietsleiter NEU zuordnen</label>
-    <select id="fhGlNeuSelEdit" class="${cur?"":"hidden"}" style="width:100%"><option value="">– bitte wählen –</option>${glNeuEmpOptions(cur)}</select>`;
-  $("fhGlNeuChk").onchange=()=>{ $("fhGlNeuSelEdit").classList.toggle("hidden",!$("fhGlNeuChk").checked); };
+  $("fhGlNeuChk").checked=!!cur;
+  $("fhGlNeuFields").classList.toggle("hidden",!cur);
+  $("fhGlNeuSelEdit").innerHTML=`<option value="">– bitte wählen –</option>${glNeuEmpOptions(cur)}`;
+  $("fhGlNeuSelEdit").value=cur;
+  $("fhGlNeuAbInfo").textContent=c.gl_neu_ab?`Übernahme als Betreuer ab ${fmtDate(c.gl_neu_ab)} geplant (Admin-Tool → PLZ-Zuordnung).`:"";
 }
 async function saveGlNeuSettings(){
   glNeuEnabled=$("glNeuEnabledChk").checked;
@@ -17736,6 +17798,218 @@ async function saveGlNeuSettings(){
     await stSet("gl_neu_scope",glNeuScope);
     toast(glNeuEnabled?("Gebietsleiter NEU aktiviert ✓ (sichtbar für "+(glNeuScope==="all"?"alle Mitarbeiter":"Admins")+")"):"Gebietsleiter NEU deaktiviert");
   }catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
+}
+
+/* ---------- History (Nutzervorgabe 16.12.2026) ----------
+   Änderungsverlauf je Fachhändler, AKP und Mitarbeiter aus change_history.
+   Stammdaten-Änderungen schreibt die Datenbank selbst (Trigger
+   log_change_history auf fh_contacts/akp_contacts/employees, inkl. wer und
+   wann). Der Betreuer laut Tagesreport steht nicht in einer Tabelle - er
+   wird bei jeder Einspielung hier protokolliert (logReportBetreuer) und
+   kann rückwirkend aus den gespeicherten Reports eingelesen werden
+   (historyBackfill). Lesen: alle; anlegen/ändern/löschen: nur Admins. */
+const HIST_FIELD_LABEL={_datensatz:"Datensatz",betreuer_report:"Betreuer (Tagesreport)",akq_gl:"Betreuer (Stammdaten)",gl_neu:"Gebietsleiter NEU",gl_neu_ab:"GL NEU Übernahme ab",
+  name:"Name",akq_name:"Name (Akquiseliste)",strasse:"Straße",plz:"PLZ",ort:"Ort",telefon:"Telefon",email:"E-Mail",ansprechpartner:"Ansprechpartner",ansprechpartner_email:"E-Mail Ansprechpartner",
+  homepage:"Homepage",segmentierung:"Segmentierung",kooperation:"Kooperation",hauptzweig:"Hauptzweig",weitere_zuordnung:"Weitere Zuordnung",filialbetriebe:"Filialbetriebe",
+  club_weiss_mitglied:"Club.Weiss Mitglied",club_weiss_mitgliedsnummer:"Club.Weiss Mitgliedsnummer",gesperrt_am:"Gesperrt",ziel:"Ziel",sonstige_infos:"Sonstige Infos",
+  fh_nr:"Fachhändler (FH-Nr)",vorname:"Vorname",nachname:"Nachname",firma:"Firma",geburtsdatum:"Geburtsdatum",aktionsteilnahme:"Aktionsteilnahme",gruppen:"Gruppen",training_status:"Training",
+  pers_jahresziel:"Jahresziel",miete_jahresziel:"Miete-Jahresziel",akq_staffel_ziel:"Akquisestufen-Ziel",perf_goal_ids:"Performance-Ziele",match_aliases:"Aliase",admin_only:"nur Admin",active:"aktiv"};
+const HIST_BETREUER_FIELDS=new Set(["betreuer_report","akq_gl","gl_neu","gl_neu_ab","fh_nr","weitere_zuordnung","kooperation","filialbetriebe","gruppen"]);
+let histCtx=null, histRows=[];
+function histFieldLabel(f){ return HIST_FIELD_LABEL[f]||f; }
+function histVal(f,v){
+  if(v==null||v==="") return "–";
+  if(v==="true") return "Ja"; if(v==="false") return "Nein";
+  if(/^\d{4}-\d{2}-\d{2}(T|$)/.test(v)) return fmtDate(v.slice(0,10));
+  if(/^\[.*\]$/.test(v)){ try{ const a=JSON.parse(v); if(Array.isArray(a)) return a.join(", ")||"–"; }catch(e){} }
+  return v;
+}
+function historyUiSync(){
+  const on=historyEnabled&&!!supaUser;
+  ["fhHistoryBtn","acHistoryBtn"].forEach(id=>{ const b=$(id); if(b) b.classList.toggle("hidden",!on); });
+  const eb=$("empHistoryBtn"); if(eb) eb.classList.toggle("hidden",!(on&&currentEmp&&currentEmp!==AT_GESAMT&&EMPLOYEES.includes(currentEmp)));
+}
+async function openHistory(type,id,title){
+  if(!historyEnabled||!id) return;
+  histCtx={type,id:String(id),title};
+  $("histTitle").textContent="🕘 History – "+(title||id);
+  $("histSub").textContent=type==="fh"?`Fachhändler ${id}`:type==="akp"?`AKP-Nr. ${id}`:"Mitarbeiter – eigene Änderungen und Händler-Zu-/Abgänge";
+  $("histAddBtn").classList.toggle("hidden",myRole!=="admin");
+  $("histForm").classList.add("hidden");
+  $("histBody").innerHTML=`<div class="empty-note">Lädt …</div>`;
+  $("historyModal").classList.remove("hidden");
+  await loadHistoryRows();
+}
+async function loadHistoryRows(){
+  const {type,id}=histCtx;
+  try{
+    const q1=sb.from("change_history").select("*").eq("entity_type",type).eq("entity_id",id).order("changed_at",{ascending:false}).limit(2000);
+    const res=[await q1];
+    if(type==="employee"){
+      const nm=id.replace(/"/g,"");
+      res.push(await sb.from("change_history").select("*").in("field",["betreuer_report","akq_gl","gl_neu"]).or(`old_value.eq."${nm}",new_value.eq."${nm}"`).order("changed_at",{ascending:false}).limit(3000));
+    }
+    const rows=[]; for(const r of res){ if(r.error) throw r.error; rows.push(...(r.data||[])); }
+    rows.sort((a,b)=>String(b.changed_at).localeCompare(String(a.changed_at))||b.id-a.id);
+    histRows=rows;
+    renderHistoryRows();
+  }catch(e){ $("histBody").innerHTML=`<div class="error">Laden fehlgeschlagen: ${escapeHtml(e.message||String(e))}</div>`; }
+}
+function renderHistoryRows(){
+  const flt=$("histFilter").value, isAdm=myRole==="admin", emp=histCtx.type==="employee";
+  const rows=histRows.filter(r=>flt==="all"||(flt==="betreuer")===HIST_BETREUER_FIELDS.has(r.field));
+  if(!rows.length){ $("histBody").innerHTML=`<div class="empty-note">Noch keine Einträge${flt!=="all"?" für diesen Filter":""}.</div>`; return; }
+  const ent=r=>{ if(r.entity_type!=="fh"&&r.entity_type!=="akp") return ""; const nm=r.entity_type==="fh"?fhResolveNameOrt(r.entity_id).name:r.entity_id; return `<br><span class="src">${r.entity_type==="fh"?"FH":"AKP"} ${escapeHtml(r.entity_id)}${nm&&nm!==r.entity_id?" · "+escapeHtml(nm):""}</span>`; };
+  $("histBody").innerHTML=`<table class="hist-tbl"><colgroup><col style="width:12%"><col style="width:${emp?20:17}%"><col style="width:${emp?17:20}%"><col style="width:${emp?17:20}%"><col style="width:16%"><col style="width:${isAdm?10:15}%">${isAdm?'<col style="width:8%">':""}</colgroup>
+    <thead><tr><th>Datum</th><th>Feld</th><th>vorher</th><th>nachher</th><th>geändert von</th><th>Quelle</th>${isAdm?"<th></th>":""}</tr></thead>
+    <tbody>${rows.map(r=>`<tr>
+      <td>${histDate(r)}</td>
+      <td><b>${escapeHtml(histFieldLabel(r.field))}</b>${emp?ent(r):""}</td>
+      <td class="old">${escapeHtml(histVal(r.field,r.old_value))}</td>
+      <td><b>${escapeHtml(histVal(r.field,r.new_value))}</b></td>
+      <td>${escapeHtml(r.changed_by_name||"–")}</td>
+      <td class="src">${escapeHtml(r.source||"")}${r.note?"<br>"+escapeHtml(r.note):""}${r.edited_at?"<br>✎ bearbeitet "+fmtDate(String(r.edited_at).slice(0,10)):""}</td>
+      ${isAdm?`<td style="white-space:nowrap"><button class="btn btn-ghost hist-edit" data-id="${r.id}" style="padding:2px 7px;font-size:11px" title="Bearbeiten">✎</button> <button class="btn btn-ghost hist-del" data-id="${r.id}" style="padding:2px 7px;font-size:11px" title="Löschen">🗑</button></td>`:""}
+    </tr>`).join("")}</tbody></table>`;
+  if(isAdm){
+    $("histBody").querySelectorAll(".hist-edit").forEach(b=>b.onclick=()=>historyEditForm(histRows.find(r=>String(r.id)===b.dataset.id)));
+    $("histBody").querySelectorAll(".hist-del").forEach(b=>b.onclick=()=>historyDelete(+b.dataset.id));
+  }
+}
+function histDate(r){
+  const d=new Date(r.changed_at); if(isNaN(d)) return "–";
+  const ds=d.toLocaleDateString("de-AT",{day:"2-digit",month:"2-digit",year:"numeric"});
+  return /^Einspielung/.test(r.source||"")?ds:`${ds}<br><span class="src">${d.toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit"})}</span>`;
+}
+function historyEditForm(row){
+  if(myRole!=="admin") return;
+  const r=row||{field:"akq_gl",old_value:"",new_value:"",note:"",changed_at:new Date().toISOString()};
+  const fields=Object.keys(HIST_FIELD_LABEL);
+  $("histForm").innerHTML=`<div class="hist-form">
+    <label>Datum<input type="date" id="hfDate" value="${escapeHtml(String(r.changed_at).slice(0,10))}"></label>
+    <label>Feld<select id="hfField">${fields.map(f=>`<option value="${f}"${f===r.field?" selected":""}>${escapeHtml(HIST_FIELD_LABEL[f])}</option>`).join("")}${fields.includes(r.field)?"":`<option value="${escapeHtml(r.field)}" selected>${escapeHtml(r.field)}</option>`}</select></label>
+    <label>vorher<input id="hfOld" value="${escapeHtml(r.old_value||"")}"></label>
+    <label>nachher<input id="hfNew" value="${escapeHtml(r.new_value||"")}"></label>
+    <label style="grid-column:1/-1">Notiz<input id="hfNote" value="${escapeHtml(r.note||"")}" placeholder="optional"></label>
+    <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-ghost" id="hfCancel">Abbrechen</button><button class="btn btn-blue" id="hfSave">${row?"Änderung speichern":"Eintrag anlegen"}</button></div>
+  </div>`;
+  $("histForm").classList.remove("hidden");
+  $("hfCancel").onclick=()=>$("histForm").classList.add("hidden");
+  $("hfSave").onclick=async()=>{
+    const d=$("hfDate").value; if(!d){ toast("Bitte ein Datum wählen"); return; }
+    const keepTime=row&&String(row.changed_at).slice(0,10)===d;
+    const vals={changed_at:keepTime?row.changed_at:d+"T12:00:00Z",field:$("hfField").value,old_value:$("hfOld").value.trim()||null,new_value:$("hfNew").value.trim()||null,note:$("hfNote").value.trim()||null};
+    try{
+      const q=row?sb.from("change_history").update({...vals,edited_at:new Date().toISOString(),edited_by:supaUser.id}).eq("id",row.id)
+        :sb.from("change_history").insert({...vals,entity_type:histCtx.type,entity_id:histCtx.id,changed_by:supaUser.id,changed_by_name:myName||supaUser.email,source:"manuell (Admin)"});
+      const {error}=await q; if(error) throw error;
+      toast(row?"Eintrag geändert ✓":"Eintrag angelegt ✓");
+      $("histForm").classList.add("hidden"); await loadHistoryRows();
+    }catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
+  };
+}
+async function historyDelete(id){
+  if(myRole!=="admin"||!confirm("Diesen History-Eintrag wirklich löschen?")) return;
+  const {error}=await sb.from("change_history").delete().eq("id",id);
+  if(error){ toast("Löschen fehlgeschlagen: "+error.message); return; }
+  toast("Eintrag gelöscht"); await loadHistoryRows();
+}
+async function toggleHistoryEnabled(){
+  historyEnabled=$("historyEnabledChk").checked;
+  try{ await stSet("history_enabled",historyEnabled?"1":"0"); toast(historyEnabled?"History aktiviert ✓":"History deaktiviert"); }
+  catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
+  historyUiSync();
+}
+// Betreuer laut Tagesreport je Händler protokollieren (vor mergeSnapshot
+// aufrufen: vergleicht mit dem bisherigen Stand). Ältere Reports, die nach
+// einem neueren eingespielt werden, ändern den aktuellen Stand nicht.
+function histReportEmp(f){ return f?(f.emp||f.gl||f.glRaw||null):null; }
+async function logReportBetreuer(snap){
+  try{
+    const prev=state.latest;
+    if(!snap||!snap.vortag||!snap.fh||!prev||!prev.fh||!Object.keys(prev.fh).length) return;
+    if(prev.vortag&&snap.vortag<prev.vortag) return;
+    const rows=[];
+    for(const [nr,f] of Object.entries(snap.fh)){
+      const nu=histReportEmp(f); if(!nu) continue;
+      const old=histReportEmp(prev.fh[nr]);
+      if(old===nu) continue;
+      rows.push({entity_type:"fh",entity_id:nr,field:"betreuer_report",old_value:old,new_value:nu,changed_at:snap.vortag+"T06:00:00+01:00",
+        changed_by:(supaUser&&supaUser.id)||null,changed_by_name:"Tagesreport",source:"Einspielung",note:old?null:"erstmals im Tagesreport",dedupe_key:`rep:fh:${nr}:${snap.vortag}`});
+    }
+    for(let i=0;i<rows.length;i+=500){
+      const {error}=await sb.from("change_history").upsert(rows.slice(i,i+500),{onConflict:"dedupe_key",ignoreDuplicates:true});
+      if(error) throw error;
+    }
+  }catch(e){ console.warn("History (Tagesreport) nicht gespeichert:",e); }
+}
+// Rückwirkend: alle gespeicherten Tagesreports (Storage mail-imports) der
+// Reihe nach einlesen und Betreuer-Wechsel je Händler, FH-Wechsel je AKP und
+// Betreuer laut AKQ-Liste nachtragen. Doppelte Einträge verhindert dedupe_key.
+let historyBackfillBusy=false;
+async function historyBackfill(){
+  if(myRole!=="admin"||historyBackfillBusy) return;
+  if(!confirm("Frühere Betreuer und Zuordnungen aus allen gespeicherten Tagesreports in die History einlesen?\n\nDas kann einige Minuten dauern – bitte das Fenster offen lassen.")) return;
+  historyBackfillBusy=true;
+  const info=$("historyBackfillInfo"), btn=$("historyBackfillBtn"); btn.disabled=true;
+  try{
+    if(!EMPLOYEES.length) await loadEmployees();
+    if(!EMPLOYEES.length) throw new Error("Mitarbeiterliste konnte nicht geladen werden");
+    const {data:files,error}=await sb.from("pending_imports").select("filename,storage_path,received_at").ilike("filename","ZE+Produktion_Vortag%").not("storage_path","is",null).order("received_at");
+    if(error) throw error;
+    const snaps={};
+    for(let i=0;i<files.length;i++){
+      const f=files[i];
+      info.textContent=`Report ${i+1} / ${files.length} wird gelesen …`;
+      try{
+        const {data:blob,error:dl}=await sb.storage.from("mail-imports").download(f.storage_path);
+        if(dl||!blob) continue;
+        const wb=XLSX.read(await blob.arrayBuffer(),{type:"array",cellDates:true});
+        const snap=parseAuswertung(wb);
+        if(!snap||!snap.vortag) continue;
+        const fh={}; for(const [nr,x] of Object.entries(snap.fh||{})){ const e=histReportEmp(x); if(e) fh[nr]=e; }
+        const akp={}; for(const a of snap.akp||[]) if(a.nr&&a.fhNr) akp[a.nr]=a.fhNr;
+        const akq={}; for(const a of snap.akq||[]){ const e=a.emp||a.glRaw; if(a.nr&&e) akq[a.nr]=e; }
+        snaps[snap.vortag]={fh,akp,akq};
+      }catch(e){ console.warn("Report übersprungen:",f.filename,e); }
+      await new Promise(r=>setTimeout(r,0));
+    }
+    const days=Object.keys(snaps).sort();
+    const rows=[]; const last={fh:{},akp:{},akq:{}};
+    const ts=d=>d+"T06:00:00+01:00";
+    for(const d of days){
+      const sn=snaps[d];
+      for(const [nr,e] of Object.entries(sn.fh)){
+        const o=last.fh[nr];
+        if(o!==e) rows.push({entity_type:"fh",entity_id:nr,field:"betreuer_report",old_value:o||null,new_value:e,changed_at:ts(d),changed_by_name:"Tagesreport",source:"Einspielung (rückwirkend)",note:o?null:"erstmals im Tagesreport",dedupe_key:`rep:fh:${nr}:${d}`});
+        last.fh[nr]=e;
+      }
+      for(const [nr,fh] of Object.entries(sn.akp)){
+        const o=last.akp[nr];
+        if(o&&o!==fh) rows.push({entity_type:"akp",entity_id:nr,field:"fh_nr",old_value:o,new_value:fh,changed_at:ts(d),changed_by_name:"Tagesreport",source:"Einspielung (rückwirkend)",dedupe_key:`rep:akp:${nr}:${d}`});
+        last.akp[nr]=fh;
+      }
+      for(const [nr,e] of Object.entries(sn.akq)){
+        const o=last.akq[nr];
+        if(o!==e) rows.push({entity_type:"fh",entity_id:nr,field:"akq_gl",old_value:o||null,new_value:e,changed_at:ts(d),changed_by_name:"AKQ-Liste (Tagesreport)",source:"Einspielung (rückwirkend)",note:o?null:"erstmals in der AKQ-Liste",dedupe_key:`rep:akq:${nr}:${d}`});
+        last.akq[nr]=e;
+      }
+    }
+    if(!days.length) throw new Error("Keine Tagesreports lesbar");
+    // "erstmals"-Einträge früherer Läufe ersetzen (der Lauf mit den ältesten
+    // Reports bestimmt den Ausgangsstand); echte Wechsel bleiben über
+    // dedupe_key erhalten.
+    { const {error:ed}=await sb.from("change_history").delete().eq("source","Einspielung (rückwirkend)").is("old_value",null); if(ed) throw ed; }
+    for(let i=0;i<rows.length;i+=500){
+      info.textContent=`Speichere ${Math.min(i+500,rows.length)} / ${rows.length} Einträge …`;
+      const {error:e2}=await sb.from("change_history").upsert(rows.slice(i,i+500),{onConflict:"dedupe_key",ignoreDuplicates:true});
+      if(e2) throw e2;
+    }
+    const chg=rows.filter(r=>r.old_value).length;
+    info.textContent=`✓ ${days.length} Reports (${days.length?fmtDate(days[0])+" – "+fmtDate(days[days.length-1]):"–"}) · ${fmt(rows.length)} Einträge, davon ${fmt(chg)} Wechsel`;
+    toast("History eingelesen ✓");
+  }catch(e){ info.textContent="Fehlgeschlagen: "+(e.message||e); }
+  finally{ historyBackfillBusy=false; btn.disabled=false; }
 }
 
 /* ---------- Mitarbeiter-Profil (Nutzervorgabe 15.12.2026) ----------
@@ -17870,12 +18144,21 @@ $("akpDailyEnabledChk").onchange=toggleAkpDailyEnabled;
 $("betreuungslisteEnabledChk").onchange=toggleBetreuungslisteEnabled;
 $("akqOverviewEnabledChk").onchange=saveAkqOverviewSettings;
 $("glNeuEnabledChk").onchange=saveGlNeuSettings;
+$("historyEnabledChk").onchange=toggleHistoryEnabled;
+$("historyBackfillBtn").onclick=historyBackfill;
+$("historyClose").onclick=()=>$("historyModal").classList.add("hidden");
+$("histFilter").onchange=renderHistoryRows;
+$("histAddBtn").onclick=()=>historyEditForm(null);
+$("fhHistoryBtn").onclick=()=>openHistory("fh",fhModalCurrent,$("fhName").textContent);
+$("acHistoryBtn").onclick=()=>openHistory("akp",akpContactModalCurrent,$("acName").textContent);
+$("empHistoryBtn").onclick=()=>openHistory("employee",currentEmp,currentEmp);
 $("mitarbeiterProfilEnabledChk").onchange=toggleMitarbeiterProfilEnabled;
 $("mpClose").onclick=()=>$("myProfileModal").classList.add("hidden");
 $("mpCancel").onclick=()=>$("myProfileModal").classList.add("hidden");
 $("mpSaveBtn").onclick=saveMyProfile;
 $("glNeuScopeSel").onchange=saveGlNeuSettings;
 $("glnSwBtn").onclick=()=>glNeuSwitch(false);
+$("fhGlNeuChk").onchange=()=>{ $("fhGlNeuFields").classList.toggle("hidden",!$("fhGlNeuChk").checked); };
 $("glnSwCancel").onclick=()=>glNeuSwitch(true);
 $("glNeuOpenBtn").onclick=e=>{ e.preventDefault(); openGlNeuModal(); };
 $("glnClose").onclick=()=>$("glNeuModal").classList.add("hidden");
