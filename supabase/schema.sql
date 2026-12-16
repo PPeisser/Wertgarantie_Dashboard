@@ -1203,3 +1203,11 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 -- ändern/löschen nur Admins. gl_neu_apply_due() setzt Quelle
 -- 'Übernahme GL NEU'. Betreuer laut Tagesreport = field 'betreuer_report'
 -- (Client protokolliert je Einspielung, dedupe_key rep:fh:<nr>:<vortag>).
+
+-- 16.12.2026 Zielauswertung (Migration zielauswertung): fh_ziel_plans
+-- (fh_nr, jahr, ziel, open_days {"0".."6": full|half|closed}, urlaub
+-- [{von,bis,label}], gewichtung saison|gleich, ai_report), fh_ziel_subscriptions
+-- (interval daily|weekly|monthly|quarterly, recipient_emails, include_ai),
+-- fh_ziel_sends (Idempotenz je period_key). Edge Function zielauswertung
+-- (ai / serverPdf / run), pg_cron 'zielauswertung-daily' 08:20 UTC.
+-- History-Trigger auch auf fh_ziel_plans (Updates).
