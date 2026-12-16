@@ -1211,3 +1211,8 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 -- fh_ziel_sends (Idempotenz je period_key). Edge Function zielauswertung
 -- (ai / serverPdf / run), pg_cron 'zielauswertung-daily' 08:20 UTC.
 -- History-Trigger auch auf fh_ziel_plans (Updates).
+
+-- 17.12.2026 Zielauswertung für Gruppen (Migration fh_ziel_plans_scope):
+-- fh_ziel_plans.scope fh|filialgruppe|zuordnung + scope_key (FH-Nr bzw.
+-- Gruppenname), unique(scope, scope_key, jahr), fh_nr nur noch bei scope fh.
+-- user_settings.zw_fh_popup (Zielauswertung im FH-PopUp, Standard an).

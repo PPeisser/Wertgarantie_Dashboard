@@ -551,7 +551,10 @@ td .betr{font-size:11px;color:var(--muted)}
 #betreuungModal{z-index:60}
 #glNeuModal{z-index:60}
 #historyModal{z-index:75}
-#zielModal{z-index:55}
+#zielModal{z-index:69}
+.zw-mini{display:flex;gap:12px;align-items:center;border-radius:12px;padding:10px 12px;margin:0 0 10px;color:#fff;cursor:pointer}
+.zw-mini.gruen{background:linear-gradient(120deg,#13804A,#1E9E5A)}.zw-mini.gelb{background:linear-gradient(120deg,#C98A0C,#E8A317)}.zw-mini.rot{background:linear-gradient(120deg,#B83434,#D64545)}.zw-mini.neutral{background:linear-gradient(120deg,#062A3F,#009FE3)}
+.zw-mini .t{font-weight:900;font-size:14px}.zw-mini .s{font-size:12px;opacity:.92}
 #zielModal .modal{max-width:1240px}
 .zw-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
 .zw-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 14px}
@@ -1370,6 +1373,14 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
       </div>
     </div>
 
+    <div id="setZwSection" class="hidden">
+      <h4 style="margin:20px 0 8px;color:var(--wg-navy);font-size:14px">📈 Zielauswertung</h4>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;flex-wrap:wrap">
+        <input type="checkbox" id="setZwFhChk" style="width:17px;height:17px;flex-shrink:0">
+        Zielauswertung im FH-PopUp und in der Filialgruppe anzeigen
+      </label>
+      <div class="hint">Zeigt beim Händler bzw. in der Filialgruppe den aktuellen Stand der Zielauswertung (inkl. Filialgruppe und Weiterer Zuordnung) mit Klick zum Öffnen. Wird sofort gespeichert.</div>
+    </div>
     <div id="setAkpDailySection" class="hidden">
       <h4 style="margin:20px 0 8px;color:var(--wg-navy);font-size:14px">📅 AKP-Ansicht</h4>
       <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;flex-wrap:wrap">
@@ -1452,6 +1463,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
     <div id="fhStammdatenDiff" class="hidden"></div>
 
     <div id="fhViewMode">
+      <div id="fhZielwBlock" class="hidden"></div>
       <div class="ac-grid">
         <div id="fhManualNameViewRow" class="hidden"><span class="ac-lbl">Firmenname (manuell hinterlegt)</span><div class="ac-val" id="fhManualNameView">–</div></div>
         <div><span class="ac-lbl">Adresse</span><div class="ac-val" id="fhAddrView">–</div></div>
@@ -3143,9 +3155,9 @@ async function fetchProfile(){
   return null;
 }
 /* ---------- Einstellungen (pro Nutzer: Passwort, Benachrichtigungen) ---------- */
-let userSettings = { notif_akp_enabled:false, notif_akp_days:30, notif_fh_enabled:false, notif_fh_days:30, notif_scope:"own", notif_trainerbetreuung_frequency:"weekly", akp_daily_enabled:false };
+let userSettings = { notif_akp_enabled:false, notif_akp_days:30, notif_fh_enabled:false, notif_fh_days:30, notif_scope:"own", notif_trainerbetreuung_frequency:"weekly", akp_daily_enabled:false, zw_fh_popup:true };
 async function loadUserSettings(){
-  userSettings = { notif_akp_enabled:false, notif_akp_days:30, notif_fh_enabled:false, notif_fh_days:30, notif_scope:"own", notif_trainerbetreuung_frequency:"weekly", akp_daily_enabled:false };
+  userSettings = { notif_akp_enabled:false, notif_akp_days:30, notif_fh_enabled:false, notif_fh_days:30, notif_scope:"own", notif_trainerbetreuung_frequency:"weekly", akp_daily_enabled:false, zw_fh_popup:true };
   try{
     if(sb && supaUser){
       const { data, error } = await sb.from("user_settings").select("*").eq("user_id",supaUser.id).maybeSingle();
@@ -3164,6 +3176,7 @@ async function saveUserSettings(){
     notif_scope:userSettings.notif_scope,
     notif_trainerbetreuung_frequency:userSettings.notif_trainerbetreuung_frequency,
     akp_daily_enabled:!!userSettings.akp_daily_enabled,
+    zw_fh_popup:userSettings.zw_fh_popup!==false,
     updated_at:new Date().toISOString()
   };
   const { error } = await sb.from("user_settings").upsert(row,{onConflict:"user_id"});
@@ -4425,6 +4438,8 @@ function showSettingsModal(){
   $("setAkpDailySection").classList.toggle("hidden",!akpDailyEnabled);
   $("setBetreuungSection").classList.toggle("hidden",!betreuungslisteEnabled);
   $("setAkpDailyChk").checked=!!userSettings.akp_daily_enabled;
+  $("setZwSection").classList.toggle("hidden",!zielauswertungEnabled);
+  $("setZwFhChk").checked=userSettings.zw_fh_popup!==false;
   $("settingsModal").classList.remove("hidden");
   renderImportLog();
 }
@@ -4450,6 +4465,13 @@ function syncSettingsFormToState(){
   userSettings.notif_fh_enabled=$("setFhEnabled").checked;
   userSettings.notif_fh_days=+$("setFhDays").value;
   userSettings.notif_trainerbetreuung_frequency=$("setTbFreq").value;
+}
+async function toggleUserZwFh(){
+  const on=$("setZwFhChk").checked;
+  userSettings.zw_fh_popup=on;
+  try{ await saveUserSettings(); toast(on?"Zielauswertung im FH-PopUp aktiviert ✓":"Zielauswertung im FH-PopUp ausgeblendet"); }
+  catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
+  if(!$("fhModal").classList.contains("hidden")) zwRenderFhBlock();
 }
 async function toggleUserAkpDaily(){
   const on=$("setAkpDailyChk").checked;
@@ -10950,6 +10972,7 @@ function renderFhContactView(){
   $("fhKooperationView").textContent=c.kooperation||"–";
   $("fhBetreuerView").textContent=c.akq_gl||"–";
   renderFhGlNeu();
+  zwRenderFhBlock();
   $("fhHauptzweigView").textContent=c.hauptzweig||"–";
   // Neue Produktionsauswertung (ab 13.11.2026): Termine je Händler aus
   // FH_Liste (bzw. AKQ-Liste für reine Akquisekunden). "Letzter Besuch" ist
@@ -11383,6 +11406,7 @@ function renderFilialGruppe(value,members){
     <h4 style="margin:0 0 8px;color:var(--wg-navy);font-size:13px">Ansprechpartner (AKP)</h4>
     <div style="overflow-x:auto">${akpHtml}</div>
   `;
+  zwRenderGroupBlock("filialgruppe",value,$("filialGruppeBody"));
   const gBox=$("filialGruppeBody");
   gBox.querySelectorAll(".filial-contact-toggle").forEach(btn=>{
     btn.onclick=()=>{
@@ -18123,14 +18147,50 @@ function zwDailyFrom(){
   let mn=null; for(const m of Object.values(state.dailyFH||{})) for(const k of Object.keys(m||{})) if(!mn||k<mn) mn=k;
   return zwDailyFromCache=mn;
 }
-function zwDataFor(nr){
-  const s=state.latest||{}, f=s.fh&&s.fh[nr];
-  return {stichtag:s.vortag||null, lj:f?f.lj:null, vjSame:f?f.vj:null,
-    monthly:mergedMonthlyFromDaily(state.dailyFH&&state.dailyFH[nr],fhContactsBulkIndex&&fhContactsBulkIndex[nr]),
-    daily:(state.dailyFH&&state.dailyFH[nr])||{}, dailyFrom:zwDailyFrom()};
+// Plan-Umfang (Nutzervorgabe 17.12.2026): einzelner Fachhändler, Filialgruppe
+// (fh_contacts.filialbetriebe) oder Weitere Zuordnung - Gruppen summieren
+// alle zugehörigen Händler.
+const ZW_SCOPE_LBL={fh:"Fachhändler",filialgruppe:"Filialgruppe",zuordnung:"Weitere Zuordnung"};
+function zwScope(p){ return (p&&p.scope)||"fh"; }
+function zwKey(p){ return zwScope(p)==="fh"?(p.fh_nr||p.scope_key):p.scope_key; }
+function zwMembers(p){
+  const sc=zwScope(p), k=zwKey(p);
+  if(!k) return [];
+  if(sc==="fh") return [k];
+  const fld=sc==="filialgruppe"?"filialbetriebe":"weitereZuordnung";
+  return Object.entries(fhContactsAllIndex||{}).filter(([nr,r])=>r&&r[fld]===k&&!r.gesperrt_am&&!FH_DUP_MAP[nr]).map(([nr])=>nr);
 }
-function zwModelFor(plan){ return zwModel(plan,zwDataFor(plan.fh_nr)); }
-function zwBetreuer(nr){ return fhEmpFor(nr)||(fhContactsAllIndex&&fhContactsAllIndex[nr]&&fhContactsAllIndex[nr].gl)||null; }
+function zwGroupValues(sc){
+  const fld=sc==="filialgruppe"?"filialbetriebe":"weitereZuordnung", cnt={};
+  Object.entries(fhContactsAllIndex||{}).forEach(([nr,r])=>{ if(r&&r[fld]&&!FH_DUP_MAP[nr]) cnt[r[fld]]=(cnt[r[fld]]||0)+1; });
+  return Object.entries(cnt).sort((a,b)=>a[0].localeCompare(b[0],"de"));
+}
+function zwDataFor(p){
+  const s=state.latest||{}, nrs=zwMembers(p);
+  const monthly={}, daily={};
+  let allIn=nrs.length>0, lj=0, vj=0;
+  nrs.forEach(nr=>{
+    const f=s.fh&&s.fh[nr];
+    if(f){ lj+=+f.lj||0; vj+=+f.vj||0; } else allIn=false;
+    for(const [k,v] of Object.entries(mergedMonthlyFromDaily(state.dailyFH&&state.dailyFH[nr],fhContactsBulkIndex&&fhContactsBulkIndex[nr]))) monthly[k]=(monthly[k]||0)+(+v||0);
+    for(const [k,v] of Object.entries((state.dailyFH&&state.dailyFH[nr])||{})) daily[k]=(daily[k]||0)+(+v||0);
+  });
+  return {stichtag:s.vortag||null, lj:allIn?lj:null, vjSame:allIn?vj:null, monthly, daily, dailyFrom:zwDailyFrom()};
+}
+function zwModelFor(plan){ return zwModel(plan,zwDataFor(plan)); }
+function zwBetreuerNr(nr){ return fhEmpFor(nr)||(fhContactsAllIndex&&fhContactsAllIndex[nr]&&fhContactsAllIndex[nr].gl)||null; }
+function zwBetreuer(p){
+  if(typeof p!=="object") return zwBetreuerNr(p);
+  const cnt={}; zwMembers(p).forEach(nr=>{ const e=zwBetreuerNr(nr); if(e) cnt[e]=(cnt[e]||0)+1; });
+  return Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0]?.[0]||null;
+}
+function zwPlanName(p){ const sc=zwScope(p), k=zwKey(p); if(!k) return ""; return sc==="fh"?(fhResolveNameOrt(k).name||k):k; }
+function zwPlanSub(p){
+  const sc=zwScope(p), k=zwKey(p);
+  if(sc==="fh"){ const o=fhResolveNameOrt(k).ort; return (o?o+" · ":"")+"FH "+k; }
+  return ZW_SCOPE_LBL[sc]+" · "+zwMembers(p).length+" Händler";
+}
+function zwPlanIcon(p){ return {fh:"🏪",filialgruppe:"🏬",zuordnung:"➕"}[zwScope(p)]; }
 function zwVisible(){ return zielauswertungEnabled&&!!supaUser; }
 
 async function openZielModal(){
@@ -18150,7 +18210,7 @@ async function zwLoadPlans(){
     sb.from("fh_ziel_plans").select("*").order("updated_at",{ascending:false}),
     sb.from("fh_ziel_subscriptions").select("id,plan_id,active")]);
   if(e1) throw e1; if(e2) throw e2;
-  zwPlans=pl||[]; zwSubsCount={}; (subs||[]).forEach(s=>{ if(s.active) zwSubsCount[s.plan_id]=(zwSubsCount[s.plan_id]||0)+1; });
+  zwPlans=pl||[]; zwPlansLoadedAt=Date.now(); zwSubsCount={}; (subs||[]).forEach(s=>{ if(s.active) zwSubsCount[s.plan_id]=(zwSubsCount[s.plan_id]||0)+1; });
 }
 function zwShowList(){
   zwCur=null;
@@ -18174,8 +18234,8 @@ function zwRenderList(){
     </div><div id="zwListBody"></div>`;
   const draw=()=>{
     const q=$("zwFltQ").value.trim().toLowerCase(), emp=$("zwFltEmp").value, y=+$("zwFltYear").value;
-    const rows=zwPlans.filter(p=>p.jahr===y).map(p=>{ const no=fhResolveNameOrt(p.fh_nr); return {p,name:no.name||p.fh_nr,ort:no.ort||"",emp:zwBetreuer(p.fh_nr),m:zwModelFor(p)}; })
-      .filter(r=>(!emp||r.emp===emp)&&(!q||(r.name+" "+r.ort+" "+r.p.fh_nr).toLowerCase().includes(q)))
+    const rows=zwPlans.filter(p=>p.jahr===y).map(p=>({p,name:zwPlanName(p),sub:zwPlanSub(p),emp:zwBetreuer(p),m:zwModelFor(p)}))
+      .filter(r=>(!emp||r.emp===emp||(zwScope(r.p)!=="fh"&&zwMembers(r.p).some(nr=>zwBetreuerNr(nr)===emp)))&&(!q||(r.name+" "+r.sub).toLowerCase().includes(q)))
       .sort((a,b)=>(a.m.quote-a.m.anteil)-(b.m.quote-b.m.anteil));
     const sum=rows.reduce((t,r)=>({z:t.z+r.m.ziel,i:t.i+r.m.ist,s:t.s+r.m.sollBis}),{z:0,i:0,s:0});
     $("zwListBody").innerHTML=rows.length?`
@@ -18187,8 +18247,8 @@ function zwRenderList(){
       </div>
       <div class="zw-cards">${rows.map(r=>`<div class="zw-card" data-id="${r.p.id}">
         ${zwRingSvg(r.m.quote,r.m.anteil,ZW_AMPEL_COL[r.m.ampel],74,false)}
-        <div style="min-width:0;flex:1"><div class="nm">${escapeHtml(r.name)}</div>
-          <div class="sub">${escapeHtml(r.ort)}${r.ort?" · ":""}FH ${escapeHtml(r.p.fh_nr)}${r.emp?" · "+escapeHtml(r.emp):""}</div>
+        <div style="min-width:0;flex:1"><div class="nm">${zwPlanIcon(r.p)} ${escapeHtml(r.name)}</div>
+          <div class="sub">${escapeHtml(r.sub)}${r.emp?" · "+escapeHtml(r.emp):""}</div>
           <div style="margin-top:6px;font-size:12.5px"><b>${zwF(r.m.ist)}</b> / ${zwF(r.m.ziel)} Verträge</div>
           <div style="margin-top:5px;display:flex;gap:5px;flex-wrap:wrap;align-items:center"><span class="zw-pill ${r.m.ampel}">${ZW_AMPEL_TXT[r.m.ampel]}</span>
             <span style="font-size:11px;color:var(--muted)">HR ${zwF(r.m.hochrechnung)}</span>${zwSubsCount[r.p.id]?`<span title="automatischer Versand aktiv" style="font-size:12px">📨</span>`:""}</div>
@@ -18200,24 +18260,45 @@ function zwRenderList(){
   $("zwNewBtn").onclick=()=>zwOpenPlan(null,"setup");
   draw();
 }
-async function zwOpenPlan(plan,tab){
+async function zwOpenPlan(plan,tab,prefill){
   const curY=(state.latest&&state.latest.jahr)||new Date().getFullYear();
-  zwCur=plan?JSON.parse(JSON.stringify(plan)):{id:null,fh_nr:null,jahr:curY,ziel:null,open_days:zwDefaultOpenDays(),urlaub:[],gewichtung:"saison",note:""};
+  zwCur=plan?JSON.parse(JSON.stringify(plan)):{id:null,scope:"fh",scope_key:null,fh_nr:null,jahr:curY,ziel:null,open_days:zwDefaultOpenDays(),urlaub:[],gewichtung:"saison",note:"",...(prefill||{})};
   zwContact=null;
   $("zwList").classList.add("hidden"); $("zwDetail").classList.remove("hidden");
   $("zwBackBtn").classList.remove("hidden");
   zwSetTitle();
-  if(zwCur.fh_nr) zwLoadContact();
+  if(zwKey(zwCur)) zwLoadContact();
   zwSwitchTab(plan?tab:"setup");
 }
 function zwSetTitle(){
   const has=!!(zwCur&&zwCur.id);
   $("zwActions").classList.toggle("hidden",!has);
-  $("zwTitle").textContent=zwCur&&zwCur.fh_nr?`📈 ${fhResolveNameOrt(zwCur.fh_nr).name||zwCur.fh_nr} · Ziel ${zwCur.jahr}`:"📈 Neue Zielauswertung";
+  $("zwTitle").textContent=zwCur&&zwKey(zwCur)?`📈 ${zwPlanName(zwCur)} · Ziel ${zwCur.jahr}`:"📈 Neue Zielauswertung";
   document.querySelectorAll("#zwDetail .zw-tab").forEach(b=>{ b.disabled=!has&&b.dataset.tab!=="setup"; b.style.opacity=b.disabled?.45:1; });
 }
 async function zwLoadContact(){
-  try{ const {data}=await sb.from("fh_contacts").select("fh_nr,email,ansprechpartner,ansprechpartner_email,akq_gl").eq("fh_nr",zwCur.fh_nr).maybeSingle(); zwContact=data||{}; if(zwTab==="versand") zwRenderVersand(); }catch(e){ zwContact={}; }
+  // Empfänger-Vorschläge: Händler-Adressen bzw. bei Gruppen Zentrale + alle Händler
+  const sc=zwScope(zwCur), k=zwKey(zwCur), rcp=[], seen=new Set();
+  const add=(label,email)=>{ const e=String(email||"").trim(); if(e&&/@/.test(e)&&!seen.has(e.toLowerCase())){ seen.add(e.toLowerCase()); rcp.push({label,email:e}); } };
+  try{
+    if(sc==="fh"){
+      const {data}=await sb.from("fh_contacts").select("fh_nr,email,ansprechpartner,ansprechpartner_email,akq_gl").eq("fh_nr",k).maybeSingle();
+      const c=data||{}; add("E-Mail Geschäft",c.email); add("Ansprechpartner"+(c.ansprechpartner?" ("+c.ansprechpartner+")":""),c.ansprechpartner_email);
+      zwContact={...c,rcp};
+    }else{
+      if(sc==="filialgruppe"){
+        const {data:g}=await sb.from("filialgruppen_contacts").select("*").eq("filialbetriebe",k).maybeSingle();
+        if(g){ add("Zentrale",g.zentral_email); (Array.isArray(g.ansprechpartner_liste)?g.ansprechpartner_liste:[]).forEach(a=>add("Ansprechpartner Zentrale"+(a&&a.name?" ("+a.name+")":""),a&&a.email)); }
+      }
+      const nrs=zwMembers(zwCur);
+      for(let i=0;i<nrs.length;i+=200){
+        const {data}=await sb.from("fh_contacts").select("fh_nr,email,ansprechpartner_email").in("fh_nr",nrs.slice(i,i+200));
+        (data||[]).forEach(c=>{ const nm=fhResolveNameOrt(c.fh_nr).name||c.fh_nr; add(nm,c.email); add(nm+" · Ansprechpartner",c.ansprechpartner_email); });
+      }
+      zwContact={rcp};
+    }
+  }catch(e){ zwContact={rcp}; }
+  if(zwTab==="versand") zwRenderVersand();
 }
 function zwSwitchTab(t){
   zwTab=t;
@@ -18233,7 +18314,7 @@ function zwRingSvg(q,soll,col,size,big){
     <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${big?"rgba(255,255,255,.25)":"#E4EDF3"}" stroke-width="${big?11:8}"/>
     <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${big?"#fff":col}" stroke-width="${big?11:8}" stroke-linecap="round" stroke-dasharray="${c*v} ${c}" transform="rotate(-90 ${size/2} ${size/2})"/>
     ${s>0?`<circle cx="${mx}" cy="${my}" r="${big?5:3.5}" fill="${big?"#062A3F":"#062A3F"}" stroke="#fff" stroke-width="1.5"><title>Soll bis Stichtag</title></circle>`:""}
-    <text x="50%" y="${big?"47%":"54%"}" text-anchor="middle" font-size="${big?26:15}" font-weight="900" fill="${big?"#fff":"#062A3F"}">${zwF((q||0)*100,0)}%</text>
+    <text x="50%" y="${big?"47%":"54%"}" text-anchor="middle" font-size="${big?26:size<70?12:15}" font-weight="900" fill="${big?"#fff":"#062A3F"}">${zwF((q||0)*100,0)}%</text>
     ${big?`<text x="50%" y="64%" text-anchor="middle" font-size="10" font-weight="700" fill="rgba(255,255,255,.85)">vom Ziel</text>`:""}
   </svg>`;
 }
@@ -18480,12 +18561,12 @@ async function zwExportExcel(){
   zwBusy=true;
   try{
     const ExcelJS=await loadExcelJs();
-    const m=zwModelFor(zwCur), no=fhResolveNameOrt(zwCur.fh_nr);
+    const m=zwModelFor(zwCur), no={name:zwPlanName(zwCur)};
     const wb=new ExcelJS.Workbook(); wb.creator="Wertgarantie Performance Dashboard";
     const NAVY="FF062A3F",BLUE="FF009FE3",LIGHT="FFEAF6FC";
     const head=(ws,cols,title)=>{
       ws.mergeCells(1,1,1,cols.length); ws.getCell(1,1).value=title; ws.getCell(1,1).font={size:15,bold:true,color:{argb:NAVY}};
-      ws.mergeCells(2,1,2,cols.length); ws.getCell(2,1).value=`${no.name} · FH ${zwCur.fh_nr}${no.ort?" · "+no.ort:""} · Stand ${fmtDate(m.stichtag)}`; ws.getCell(2,1).font={size:10,color:{argb:"FF5D7284"}};
+      ws.mergeCells(2,1,2,cols.length); ws.getCell(2,1).value=`${no.name} · ${zwPlanSub(zwCur)} · Stand ${fmtDate(m.stichtag)}`; ws.getCell(2,1).font={size:10,color:{argb:"FF5D7284"}};
       const r=ws.getRow(4); cols.forEach((c,i)=>{ const cell=r.getCell(i+1); cell.value=c[0]; cell.font={bold:true,color:{argb:"FFFFFFFF"}}; cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:NAVY}}; ws.getColumn(i+1).width=c[1]; });
       ws.views=[{state:"frozen",ySplit:4}];
     };
@@ -18505,12 +18586,12 @@ async function zwExportExcel(){
     m.weeks.forEach((w,i)=>{ s3.getRow(5+i).values=[w.kw,fmtDate(w.von),fmtDate(w.bis),+w.ziel.toFixed(2),w.ist]; });
     const s4=wb.addWorksheet("Tagesplan");
     head(s4,[["Datum",12],["Tag",6],["Status",18],["Gewicht",9],["Tagesziel",11],["Ziel kumuliert",15],["Ist (Tagesdaten)",16]],"Tagesziele "+m.jahr);
-    let cum=0; const daily=zwDataFor(zwCur.fh_nr).daily;
+    let cum=0; const daily=zwDataFor(zwCur).daily;
     m.days.forEach((x,i)=>{ cum+=x.t; const row=s4.getRow(5+i);
       row.values=[fmtDate(x.d),ZW_DAY_NAMES[zwParse(x.d).getUTCDay()],x.why==="urlaub"?(x.label||"Betriebsurlaub"):x.why==="feiertag"?"Feiertag":x.why==="geschlossen"?"geschlossen":x.why==="halb"?"halber Tag":"geöffnet",x.w,+x.t.toFixed(3),+cum.toFixed(2),daily[x.d]!=null?daily[x.d]:null];
       if(!x.w) row.eachCell(c=>c.font={color:{argb:"FF9AA9B5"}}); });
     const buf=await wb.xlsx.writeBuffer();
-    await finalizeExcel(new Blob([buf],{type:XLSX_MIME}),"Zielauswertung_"+asciiFilenamePart(no.name||zwCur.fh_nr)+"_"+m.jahr+".xlsx");
+    await finalizeExcel(new Blob([buf],{type:XLSX_MIME}),"Zielauswertung_"+asciiFilenamePart(no.name||zwKey(zwCur))+"_"+m.jahr+".xlsx");
   }catch(e){ toast("Excel fehlgeschlagen: "+(e.message||e)); pdfSendTarget=null; }
   finally{ zwBusy=false; }
 }
@@ -18521,11 +18602,17 @@ function zwRenderSetup(){
   const curY=(state.latest&&state.latest.jahr)||new Date().getFullYear();
   const od=p.open_days||zwDefaultOpenDays();
   const dayBtn=k=>{ const v=od[k]||"closed"; const lbl=v==="half"?" ½":""; return `<div class="zw-day ${v}" data-k="${k}" title="${k==="6"?"Klick: geschlossen → halber Tag → ganzer Tag":"Klick: geöffnet/geschlossen"}">${ZW_DAY_NAMES[+k]}${lbl}</div>`; };
-  const vj=p.fh_nr?(()=>{ const mm=zwDataFor(p.fh_nr).monthly; let s=0; for(const [k,v] of Object.entries(mm)) if(+k.slice(0,4)===p.jahr-1) s+=+v||0; return s; })():0;
+  const sc=zwScope(p), key=zwKey(p);
+  const vj=key?(()=>{ const mm=zwDataFor(p).monthly; let s=0; for(const [k,v] of Object.entries(mm)) if(+k.slice(0,4)===p.jahr-1) s+=+v||0; return s; })():0;
+  const groups=sc!=="fh"?zwGroupValues(sc):[];
   $("zwPane").innerHTML=`<div class="zw-form"><div>
-    <div class="zw-fld">Fachhändler
-      ${p.fh_nr?`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="zw-chip">🏪 ${escapeHtml(fhResolveNameOrt(p.fh_nr).name||p.fh_nr)} <span style="font-weight:600;color:var(--muted)">· FH ${escapeHtml(p.fh_nr)}${zwBetreuer(p.fh_nr)?" · "+escapeHtml(zwBetreuer(p.fh_nr)):""}</span></span>${isNew?`<button class="btn btn-ghost" id="zwFhChange" style="padding:4px 10px;font-size:12px">ändern</button>`:""}</div>`
-      :`<input id="zwFhSearch" placeholder="Name, Ort oder FH-Nr suchen …" autocomplete="off"><div id="zwFhRes" class="zw-res hidden"></div>`}
+    ${isNew?`<div class="zw-fld">Zielauswertung für
+      <div class="zw-days" id="zwScopeSel">${Object.entries(ZW_SCOPE_LBL).map(([k,v])=>`<div class="zw-day ${k===sc?"full":""}" data-s="${k}" style="min-width:auto;padding:7px 12px">${{fh:"🏪",filialgruppe:"🏬",zuordnung:"➕"}[k]} ${v}</div>`).join("")}</div></div>`:""}
+    <div class="zw-fld">${ZW_SCOPE_LBL[sc]}
+      ${key?`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="zw-chip">${zwPlanIcon(p)} ${escapeHtml(zwPlanName(p))} <span style="font-weight:600;color:var(--muted)">· ${escapeHtml(zwPlanSub(p))}${zwBetreuer(p)?" · "+escapeHtml(zwBetreuer(p)):""}</span></span>${isNew?`<button class="btn btn-ghost" id="zwFhChange" style="padding:4px 10px;font-size:12px">ändern</button>`:""}</div>
+        ${sc!=="fh"?`<div style="font-size:12px;color:var(--muted);margin-top:4px;font-weight:600">${zwMembers(p).map(nr=>escapeHtml(fhResolveNameOrt(nr).name||nr)).slice(0,12).join(" · ")}${zwMembers(p).length>12?" · …":""}</div>`:""}`
+      :sc==="fh"?`<input id="zwFhSearch" placeholder="Name, Ort oder FH-Nr suchen …" autocomplete="off"><div id="zwFhRes" class="zw-res hidden"></div>`
+      :`<select id="zwGroupSel"><option value="">– ${ZW_SCOPE_LBL[sc]} wählen –</option>${groups.map(([g,n])=>`<option value="${escapeHtml(g)}">${escapeHtml(g)} (${n} Händler)</option>`).join("")}</select>${groups.length?"":`<div style="font-size:12px;color:var(--muted);margin-top:4px">Noch keine ${ZW_SCOPE_LBL[sc]} in den Stammdaten hinterlegt.</div>`}`}
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap">
       <label class="zw-fld" style="flex:1;min-width:120px">Jahr<select id="zwJahr" ${isNew?"":"disabled"}>${[curY-1,curY,curY+1].map(y=>`<option${y===p.jahr?" selected":""}>${y}</option>`).join("")}</select></label>
@@ -18557,7 +18644,7 @@ function zwRenderSetup(){
   const preview=()=>{
     read();
     if(!(p.ziel>0)){ $("zwPreview").innerHTML=`<div class="empty-note">Jahresziel eingeben, dann siehst du hier die Verteilung auf Monate und Tage.</div>`; return; }
-    const m=zwModel(p,p.fh_nr?zwDataFor(p.fh_nr):{});
+    const m=zwModel(p,zwKey(p)?zwDataFor(p):{});
     const mx=Math.max(...m.months.map(x=>x.ziel),0.001);
     $("zwPreview").innerHTML=`<div class="zw-kpis" style="grid-template-columns:repeat(3,1fr)">
         <div class="zw-kpi"><div class="l">Öffnungstage</div><div class="v">${zwF(m.openDays)}</div><div class="s">gewichtet ${zwF(m.weightedDays,1)}</div></div>
@@ -18589,7 +18676,9 @@ function zwRenderSetup(){
   $("zwJahr").onchange=()=>{ read(); zwRenderSetup(); };
   document.querySelectorAll('input[name="zwGew"]').forEach(r=>r.onchange=preview);
   document.querySelectorAll(".zw-sugg").forEach(b=>b.onclick=()=>{ $("zwZiel").value=b.dataset.v; preview(); });
-  if($("zwFhChange")) $("zwFhChange").onclick=()=>{ read(); p.fh_nr=null; zwSetTitle(); zwRenderSetup(); };
+  if($("zwFhChange")) $("zwFhChange").onclick=()=>{ read(); p.fh_nr=null; p.scope_key=null; zwSetTitle(); zwRenderSetup(); };
+  if($("zwScopeSel")) $("zwScopeSel").querySelectorAll("[data-s]").forEach(el=>el.onclick=()=>{ read(); p.scope=el.dataset.s; p.fh_nr=null; p.scope_key=null; zwSetTitle(); zwRenderSetup(); });
+  if($("zwGroupSel")) $("zwGroupSel").onchange=()=>{ if(!$("zwGroupSel").value) return; read(); p.scope_key=$("zwGroupSel").value; zwSetTitle(); zwLoadContact(); zwRenderSetup(); };
   if($("zwFhSearch")){
     const inp=$("zwFhSearch"), res=$("zwFhRes");
     inp.oninput=()=>{
@@ -18598,7 +18687,7 @@ function zwRenderSetup(){
       zwSearchHits=fhAllKnownList().filter(f=>fhMatchesSearch(f,q)).slice(0,25);
       res.innerHTML=zwSearchHits.map((f,i)=>`<div data-i="${i}">${escapeHtml(f.name||f.nr)} <span style="color:var(--muted);font-weight:500">· ${escapeHtml(f.ort||"")} · FH ${escapeHtml(f.nr)}</span></div>`).join("")||`<div style="color:var(--muted)">Kein Treffer</div>`;
       res.classList.remove("hidden");
-      res.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>{ read(); p.fh_nr=zwSearchHits[+el.dataset.i].nr; zwSetTitle(); zwLoadContact(); zwRenderSetup(); });
+      res.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>{ read(); p.fh_nr=zwSearchHits[+el.dataset.i].nr; p.scope_key=p.fh_nr; zwSetTitle(); zwLoadContact(); zwRenderSetup(); });
     };
     setTimeout(()=>inp.focus(),50);
   }
@@ -18607,19 +18696,19 @@ function zwRenderSetup(){
 }
 async function zwSavePlan(read){
   read(); const p=zwCur;
-  if(!p.fh_nr){ $("zwHint").textContent="Bitte zuerst einen Fachhändler auswählen."; return; }
+  if(!zwKey(p)){ $("zwHint").textContent=`Bitte zuerst ${zwScope(p)==="fh"?"einen Fachhändler":zwScope(p)==="filialgruppe"?"eine Filialgruppe":"eine Weitere Zuordnung"} auswählen.`; return; }
   if(!(p.ziel>0)){ $("zwHint").textContent="Bitte ein Jahresziel größer 0 eingeben."; return; }
   const ur=(p.urlaub||[]).filter(u=>u.von||u.bis);
   if(ur.some(u=>!u.von||!u.bis||u.bis<u.von)){ $("zwHint").textContent="Bitte beim Betriebsurlaub Von- und Bis-Datum prüfen."; return; }
   if(!Object.values(p.open_days||{}).some(v=>v!=="closed")){ $("zwHint").textContent="Mindestens ein Öffnungstag ist nötig."; return; }
   $("zwHint").textContent=""; $("zwSave").disabled=true;
-  const row={fh_nr:p.fh_nr,jahr:p.jahr,ziel:p.ziel,open_days:p.open_days,urlaub:ur,gewichtung:p.gewichtung,note:p.note,updated_at:new Date().toISOString(),updated_by:supaUser.id};
+  const row={scope:zwScope(p),scope_key:zwKey(p),fh_nr:zwScope(p)==="fh"?zwKey(p):null,jahr:p.jahr,ziel:p.ziel,open_days:p.open_days,urlaub:ur,gewichtung:p.gewichtung,note:p.note,updated_at:new Date().toISOString(),updated_by:supaUser.id};
   try{
     let res;
     if(p.id) res=await sb.from("fh_ziel_plans").update(row).eq("id",p.id).select().single();
     else{
-      const ex=zwPlans.find(x=>x.fh_nr===p.fh_nr&&x.jahr===p.jahr);
-      if(ex){ $("zwHint").textContent=`Für diesen Händler gibt es für ${p.jahr} bereits eine Zielauswertung – bitte diese öffnen.`; $("zwSave").disabled=false; return; }
+      const ex=zwPlans.find(x=>zwScope(x)===zwScope(p)&&zwKey(x)===zwKey(p)&&x.jahr===p.jahr);
+      if(ex){ $("zwHint").textContent=`Dafür gibt es für ${p.jahr} bereits eine Zielauswertung – bitte diese öffnen.`; $("zwSave").disabled=false; return; }
       res=await sb.from("fh_ziel_plans").insert({...row,created_by:supaUser.id,created_by_name:myName||supaUser.email}).select().single();
     }
     if(res.error) throw res.error;
@@ -18640,15 +18729,14 @@ async function zwDeletePlan(){
 /* ---- Automatischer Versand ---- */
 async function zwRenderVersand(){
   if(!zwCur||!zwCur.id) return;
-  const c=zwContact||{}, betr=zwBetreuer(zwCur.fh_nr)||c.akq_gl||null;
+  const c=zwContact||{}, betr=zwBetreuer(zwCur)||c.akq_gl||null, rc=c.rcp||[];
   $("zwPane").innerHTML=`<div class="zw-form"><div>
       <div class="zw-box"><h4>Neuen Versand einrichten</h4>
         <label class="zw-fld">Wie oft? <span style="font-weight:600">– bestimmt den Fokus: täglich = Tagesbericht, wöchentlich = Wochenbericht, monatlich = Monatsbericht, quartalsweise = Quartalsbericht (jeweils mit Jahresübersicht)</span><select id="zwIv">${Object.entries(ZW_INTERVAL_LBL).map(([k,v])=>`<option value="${k}"${k==="weekly"?" selected":""}>${v}</option>`).join("")}</select></label>
         <div class="zw-fld">An wen?
           <label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-weight:700"><input type="checkbox" checked disabled style="width:16px;height:16px;margin:0"> Mitarbeiter: ${escapeHtml(betr||"Betreuer laut Zuordnung")} <span style="font-weight:500;color:var(--muted)">(immer)</span></label>
-          ${c.email?`<label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-weight:700"><input type="checkbox" class="zwRcp" value="${escapeHtml(c.email)}" style="width:16px;height:16px;margin:0"> E-Mail Geschäft: ${escapeHtml(c.email)}</label>`:""}
-          ${c.ansprechpartner_email&&c.ansprechpartner_email!==c.email?`<label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-weight:700"><input type="checkbox" class="zwRcp" value="${escapeHtml(c.ansprechpartner_email)}" style="width:16px;height:16px;margin:0"> Ansprechpartner${c.ansprechpartner?" ("+escapeHtml(c.ansprechpartner)+")":""}: ${escapeHtml(c.ansprechpartner_email)}</label>`:""}
-          ${!c.email&&!c.ansprechpartner_email?`<div style="font-size:12px;color:var(--muted)">Beim Händler sind keine E-Mail-Adressen hinterlegt (Stammdaten).</div>`:""}
+          ${!zwContact?`<div style="font-size:12px;color:var(--muted)">Adressen werden geladen …</div>`:rc.length?`<div style="max-height:200px;overflow:auto">${rc.map(r=>`<label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-weight:700"><input type="checkbox" class="zwRcp" value="${escapeHtml(r.email)}" style="width:16px;height:16px;margin:0"> ${escapeHtml(r.label)}: ${escapeHtml(r.email)}</label>`).join("")}</div>`
+            :`<div style="font-size:12px;color:var(--muted)">In den Stammdaten sind keine E-Mail-Adressen hinterlegt.</div>`}
           <input id="zwRcpMore" placeholder="weitere E-Mail-Adressen, mit Komma getrennt" style="margin-top:4px">
         </div>
         <label style="display:flex;gap:8px;align-items:center;font-weight:700;font-size:13px;margin-bottom:12px"><input type="checkbox" id="zwIncAi" checked style="width:16px;height:16px;margin:0"> 🤖 KI-Analyse jeweils neu erstellen und beilegen</label>
@@ -18681,7 +18769,7 @@ async function zwAddSub(){
   if(bad.length){ $("zwSubHint").textContent="Ungültige Adresse: "+bad.join(", "); return; }
   const rcp=[...new Set([...document.querySelectorAll(".zwRcp:checked")].map(c=>c.value),...more)];
   const {error}=await sb.from("fh_ziel_subscriptions").insert({plan_id:zwCur.id,interval:$("zwIv").value,send_to_employee:true,
-    employee_name:zwBetreuer(zwCur.fh_nr)||(zwContact&&zwContact.akq_gl)||null,recipient_emails:rcp,include_ai:$("zwIncAi").checked,active:true,
+    employee_name:zwBetreuer(zwCur)||(zwContact&&zwContact.akq_gl)||null,recipient_emails:rcp,include_ai:$("zwIncAi").checked,active:true,
     created_by:supaUser.id,created_by_name:myName||supaUser.email,created_by_email:supaUser.email});
   if(error){ $("zwSubHint").textContent="Fehler: "+error.message; return; }
   toast("Automatischer Versand eingerichtet ✓"); await zwLoadPlans(); zwRenderVersand();
@@ -18693,6 +18781,65 @@ async function toggleZielauswertungEnabled(){
   showRoleBadge();
 }
 
+
+/* ---- Zielauswertung im FH-PopUp / in der Filialgruppe (Nutzervorgabe 17.12.2026) ---- */
+let zwPlansLoadedAt=0, zwPlansLoading=null;
+async function zwEnsurePlans(){
+  if(Date.now()-zwPlansLoadedAt<60000) return;
+  if(!zwPlansLoading) zwPlansLoading=zwLoadPlans().then(()=>{ zwPlansLoadedAt=Date.now(); }).finally(()=>{ zwPlansLoading=null; });
+  await zwPlansLoading;
+}
+function zwMiniCard(p){
+  const m=zwModelFor(p), c=zwAc(m.ampel);
+  return `<div class="zw-mini ${m.ampel}" data-zwid="${p.id}" title="Zielauswertung öffnen">
+    ${zwRingSvg(m.quote,m.anteil,c,58,false).replace('stroke="#E4EDF3"','stroke="rgba(255,255,255,.3)"').replace(/stroke="(#1E9E5A|#E8A317|#D64545|#009FE3)"/,'stroke="#fff"').replace('fill="#062A3F">','fill="#fff">')}
+    <div style="flex:1;min-width:0"><div style="font-size:10.5px;font-weight:800;opacity:.9;text-transform:uppercase">📈 Zielauswertung ${p.jahr} · ${ZW_SCOPE_LBL[zwScope(p)]}${zwScope(p)!=="fh"?": "+escapeHtml(zwKey(p)):""}</div>
+      <div class="t">${ZW_AMPEL_TXT[m.ampel]} · Ist ${zwF(m.ist)} von ${zwF(m.ziel)}</div>
+      <div class="s">Soll bis Stichtag ${zwF(m.sollBis,1)} · Erreichung ${zwP(m.sollBis>0?m.ist/m.sollBis:null)} · nötig ${zwF(m.proTag,2)} pro Öffnungstag</div></div>
+    <span style="font-weight:900;font-size:13px;white-space:nowrap">Öffnen ›</span></div>`;
+}
+function zwBlockHtml(plans,prefill,lbl){
+  return plans.map(zwMiniCard).join("")+(prefill?`<button class="btn btn-ghost zw-new-from" style="padding:5px 11px;font-size:12px;margin-bottom:10px">📈 Zielauswertung für ${escapeHtml(lbl)} anlegen</button>`:"");
+}
+function zwWireBlock(box,prefill){
+  box.querySelectorAll("[data-zwid]").forEach(el=>el.onclick=()=>zwOpenFromOutside(zwPlans.find(p=>p.id===el.dataset.zwid)));
+  const nb=box.querySelector(".zw-new-from"); if(nb) nb.onclick=()=>zwOpenFromOutside(null,prefill);
+}
+async function zwRenderFhBlock(){
+  const box=$("fhZielwBlock"); if(!box) return;
+  if(!zwVisible()||userSettings.zw_fh_popup===false){ box.classList.add("hidden"); return; }
+  const nr=fhModalCurrent;
+  try{ await zwEnsurePlans(); }catch(e){ box.classList.add("hidden"); return; }
+  if(fhModalCurrent!==nr) return;
+  const c=fhContactCurrent||{}, rec=(fhContactsAllIndex&&fhContactsAllIndex[nr])||{};
+  const fg=c.filialbetriebe||rec.filialbetriebe||null, wz=c.weitere_zuordnung||rec.weitereZuordnung||null;
+  const y=(state.latest&&state.latest.jahr)||new Date().getFullYear();
+  const mine=zwPlans.filter(p=>p.jahr===y&&((zwScope(p)==="fh"&&zwKey(p)===nr)||(fg&&zwScope(p)==="filialgruppe"&&zwKey(p)===fg)||(wz&&zwScope(p)==="zuordnung"&&zwKey(p)===wz)));
+  const hasOwn=mine.some(p=>zwScope(p)==="fh");
+  box.innerHTML=zwBlockHtml(mine,hasOwn?null:{scope:"fh",scope_key:nr,fh_nr:nr},"diesen Händler");
+  box.classList.remove("hidden");
+  zwWireBlock(box,{scope:"fh",scope_key:nr,fh_nr:nr});
+}
+async function zwRenderGroupBlock(scope,key,container){
+  if(!container) return;
+  const old0=container.querySelector(".zw-group-block"); if(old0) old0.remove();
+  if(!zwVisible()||!key||userSettings.zw_fh_popup===false) return;
+  try{ await zwEnsurePlans(); }catch(e){ return; }
+  const y=(state.latest&&state.latest.jahr)||new Date().getFullYear();
+  const plans=zwPlans.filter(p=>p.jahr===y&&zwScope(p)===scope&&zwKey(p)===key);
+  const old=container.querySelector(".zw-group-block"); if(old) old.remove();
+  const div=document.createElement("div"); div.className="zw-group-block";
+  div.innerHTML=zwBlockHtml(plans,plans.length?null:{scope,scope_key:key},"diese "+ZW_SCOPE_LBL[scope]);
+  container.prepend(div);
+  zwWireBlock(div,{scope,scope_key:key});
+}
+async function zwOpenFromOutside(plan,prefill){
+  if(!zwVisible()) return;
+  $("zielModal").classList.remove("hidden");
+  if(!EMPLOYEES.length) await loadEmployees();
+  await zwEnsurePlans();
+  zwOpenPlan(plan||null,plan?"analyse":"setup",plan?null:prefill);
+}
 /* ---------- History (Nutzervorgabe 16.12.2026) ----------
    Änderungsverlauf je Fachhändler, AKP und Mitarbeiter aus change_history.
    Stammdaten-Änderungen schreibt die Datenbank selbst (Trigger
@@ -19040,7 +19187,12 @@ $("glNeuEnabledChk").onchange=saveGlNeuSettings;
 $("historyEnabledChk").onchange=toggleHistoryEnabled;
 $("zielauswertungEnabledChk").onchange=toggleZielauswertungEnabled;
 $("zielBtn").onclick=openZielModal;
-$("zielClose").onclick=()=>$("zielModal").classList.add("hidden");
+$("zielClose").onclick=()=>{
+  $("zielModal").classList.add("hidden");
+  // FH-PopUp / Filialgruppe dahinter mit dem neuen Stand aktualisieren
+  if(!$("fhModal").classList.contains("hidden")) zwRenderFhBlock();
+  if(!$("filialGruppeModal").classList.contains("hidden")&&filialGruppeCurrentValue) zwRenderGroupBlock("filialgruppe",filialGruppeCurrentValue,$("filialGruppeBody"));
+};
 $("zwBackBtn").onclick=async()=>{ zwShowList(); zwRenderList(); };
 $("zwAiBtn").onclick=zwRunAi;
 $("zwPdfBtn").onclick=()=>openPdfTargetChoice(zwExportPdf,zwSendExtra());
@@ -19079,6 +19231,7 @@ const btlHasEmp=()=>{ const ok=document.querySelectorAll("#btlBetreuerList .btl-
 $("btlPdfBtn").onclick=()=>{ if(btlHasEmp()) openPdfTargetChoice(()=>exportBetreuungPdf()); };
 $("btlExcelBtn").onclick=()=>{ if(btlHasEmp()) openPdfTargetChoice(()=>exportBetreuungExcel(),{excel:true}); };
 $("setAkpDailyChk").onchange=toggleUserAkpDaily;
+$("setZwFhChk").onchange=toggleUserZwFh;
 $("deckungsgradEnabledChk").onchange=toggleDeckungsgradEnabled;
 $("deckungsgradVisibilityBtn").onclick=openDeckungsgradVisibilityModal;
 $("dgVisAllChk").onchange=()=>{

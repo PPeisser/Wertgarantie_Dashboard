@@ -314,18 +314,49 @@ async function loadState(admin) {
   STATE = { latest: s.latest || {}, dailyFH: s.dailyFH || {}, dailyFrom };
   return STATE;
 }
+// Händler eines Plans: einzelner FH oder alle Händler einer Filialgruppe /
+// Weiteren Zuordnung (Nutzervorgabe 17.12.2026) - Zahlen werden summiert.
+const ZW_SCOPE_LBL = { fh: "Fachhändler", filialgruppe: "Filialgruppe", zuordnung: "Weitere Zuordnung" };
 async function planContext(admin, plan) {
   const st = await loadState(admin);
-  const { data: c } = await admin.from("fh_contacts").select("fh_nr,name,akq_name,miete_name,ort,akq_gl,email,ansprechpartner,ansprechpartner_email,prod_monthly").eq("fh_nr", plan.fh_nr).maybeSingle();
-  const f = (st.latest.fh || {})[plan.fh_nr] || null;
-  const name = (f && f.name) || c?.name || c?.akq_name || c?.miete_name || ("FH " + plan.fh_nr);
-  const ort = (f && f.ort) || c?.ort || "";
-  const betreuer = (f && f.emp) || c?.akq_gl || null;
+  const scope = plan.scope || "fh";
+  let rows = [];
+  if (scope === "fh") {
+    const { data } = await admin.from("fh_contacts").select("fh_nr,name,akq_name,miete_name,ort,akq_gl,email,ansprechpartner,ansprechpartner_email,prod_monthly").eq("fh_nr", plan.fh_nr || plan.scope_key);
+    rows = data && data.length ? data : [{ fh_nr: plan.fh_nr || plan.scope_key }];
+  } else {
+    const col = scope === "filialgruppe" ? "filialbetriebe" : "weitere_zuordnung";
+    const { data } = await admin.from("fh_contacts").select("fh_nr,name,akq_name,miete_name,ort,akq_gl,email,ansprechpartner,ansprechpartner_email,prod_monthly").eq(col, plan.scope_key).is("gesperrt_am", null);
+    rows = data || [];
+  }
+  const fhs = rows.map((c) => (st.latest.fh || {})[c.fh_nr] || null);
+  const monthly = {}, daily = {};
+  rows.forEach((c) => {
+    for (const [k, v] of Object.entries(mergedMonthly(st.dailyFH[c.fh_nr], c.prod_monthly))) monthly[k] = (monthly[k] || 0) + (+v || 0);
+    for (const [k, v] of Object.entries(st.dailyFH[c.fh_nr] || {})) daily[k] = (daily[k] || 0) + (+v || 0);
+  });
+  const allIn = fhs.length > 0 && fhs.every(Boolean);
   const data = {
-    stichtag: st.latest.vortag || null, lj: f ? f.lj : null, vjSame: f ? f.vj : null,
-    monthly: mergedMonthly(st.dailyFH[plan.fh_nr], c?.prod_monthly), daily: st.dailyFH[plan.fh_nr] || {}, dailyFrom: st.dailyFrom,
+    stichtag: st.latest.vortag || null,
+    lj: allIn ? fhs.reduce((s, f) => s + (+f.lj || 0), 0) : null,
+    vjSame: allIn ? fhs.reduce((s, f) => s + (+f.vj || 0), 0) : null,
+    monthly, daily, dailyFrom: st.dailyFrom,
   };
-  return { name, ort, betreuer, contact: c, model: zwModel(plan, data) };
+  let name, ort, betreuer, idLabel;
+  if (scope === "fh") {
+    const c = rows[0] || {}, f = fhs[0];
+    name = (f && f.name) || c.name || c.akq_name || c.miete_name || ("FH " + c.fh_nr);
+    ort = (f && f.ort) || c.ort || "";
+    betreuer = (f && f.emp) || c.akq_gl || null;
+    idLabel = (ort ? ort + "  ·  " : "") + "FH " + c.fh_nr;
+  } else {
+    name = ZW_SCOPE_LBL[scope] + ": " + plan.scope_key;
+    ort = rows.length + " Händler";
+    const cnt = {}; rows.forEach((c, i) => { const e = (fhs[i] && fhs[i].emp) || c.akq_gl; if (e) cnt[e] = (cnt[e] || 0) + 1; });
+    betreuer = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    idLabel = ZW_SCOPE_LBL[scope] + "  ·  " + rows.length + " Händler";
+  }
+  return { name, ort, betreuer, idLabel, contact: rows[0] || null, members: rows.length, model: zwModel(plan, data) };
 }
 
 // ---------- PDF ----------
@@ -407,7 +438,7 @@ async function buildPdf(ctx, plan, ai, fokus) {
     R(0, H - 64, W, 64, C.navy); R(0, H - 67, W, 3, C.blue);
     T("ZIELAUSWERTUNG " + m.jahr + "  ·  " + sub.toUpperCase(), M, H - 24, { bold: true, size: 8.5, color: C.blue });
     T(ctx.name, M, H - 46, { bold: true, size: 19, color: C.white });
-    T((ctx.ort ? ctx.ort + "  ·  " : "") + "FH " + plan.fh_nr, W - M, H - 24, { size: 9, color: C.white, align: "right" });
+    T(ctx.idLabel || ("FH " + plan.fh_nr), W - M, H - 24, { size: 9, color: C.white, align: "right" });
     T("Stand " + fD(m.stichtag) + (ctx.betreuer ? "  ·  Betreuer: " + ctx.betreuer : ""), W - M, H - 44, { size: 10, color: C.white, align: "right" });
   };
   const footer = () => { pageNo++; T("Wertgarantie Performance Dashboard · Zielauswertung", M, 14, { size: 7, color: C.muted }); T("Seite " + pageNo, W - M, 14, { size: 7, color: C.muted, align: "right" }); };
@@ -750,13 +781,13 @@ async function runScheduled(admin, body, secret) {
       if (!body.skipRealSend) {
         for (const r of recipients) {
           const html = r.internal ? mailHtml(ctx, ai, `Hallo ${r.name || ""},`, `hier der aktuelle ${ZW_BERICHT[fokus]} der Zielauswertung für ${ctx.name}${ctx.ort ? " (" + ctx.ort + ")" : ""}.`, fokus)
-            : mailHtml(ctx, ai, `Liebes Team von ${ctx.name},`, `anbei erhalten Sie Ihren aktuellen ${ZW_BERICHT[fokus]} der Wertgarantie-Zielauswertung ${ctx.model.jahr}.`, fokus);
+            : mailHtml(ctx, ai, (plan.scope || "fh") === "fh" ? `Liebes Team von ${ctx.name},` : "Liebes Team,", `anbei erhalten Sie Ihren aktuellen ${ZW_BERICHT[fokus]} der Wertgarantie-Zielauswertung ${ctx.model.jahr}.`, fokus);
           const s = await sendMail(mailer, secret, r.to, subject, html, b, filename);
           ok = ok && s; if (s) sentTo.push(r.to);
         }
       }
       await admin.from("fh_ziel_sends").upsert({ subscription_id: sub.id, period_key: pk, storage_path: path, recipients: sentTo, ok, sent_at: new Date().toISOString() }, { onConflict: "subscription_id,period_key" });
-      out.push({ sub: sub.id, fh: plan.fh_nr, pk, recipients: recipients.map((r) => r.to), ok, skipRealSend: !!body.skipRealSend });
+      out.push({ sub: sub.id, scope: plan.scope || "fh", key: plan.scope_key || plan.fh_nr, members: ctx.members, pk, recipients: recipients.map((r) => r.to), ok, skipRealSend: !!body.skipRealSend });
     } catch (e) { out.push({ sub: sub.id, error: String(e) }); }
   }
   return { ok: true, subscriptions: (subs || []).length, results: out };
