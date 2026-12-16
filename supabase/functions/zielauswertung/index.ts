@@ -28,6 +28,16 @@ const ZW_Q4 = 0.29;
 const ZW_DAY_NAMES = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const ZW_MONTHS = ["Jän", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
 const zwHolCache = {};
+// Ampel (Nutzervorgabe 16.12.2026): Ist im Verhältnis zum Soll -
+// unter 99 % rot, 99-101 % gelb, über 101 % grün.
+function zwAmpel(ist, soll) {
+  if (ist == null) return "neutral";
+  if (!(soll > 0)) return ist > 0 ? "gruen" : "neutral";
+  const r = ist / soll;
+  return r < 0.99 ? "rot" : r <= 1.01 ? "gelb" : "gruen";
+}
+const ZW_FOKUS_LBL = { tag: "Tag", woche: "Woche", monat: "Monat", quartal: "Quartal", jahr: "Jahr" };
+const ZW_INTERVAL_FOKUS = { daily: "tag", weekly: "woche", monthly: "monat", quarterly: "quartal" };
 function zwIso(d) { return d.toISOString().slice(0, 10); }
 function zwParse(s) { return new Date(s + "T00:00:00Z"); }
 function zwAdd(d, n) { const x = new Date(d); x.setUTCDate(x.getUTCDate() + n); return x; }
@@ -147,14 +157,60 @@ function zwModel(plan, data) {
   const cum = months.map((x) => { cz += x.ziel; cv += x.vj || 0; if (x.ist != null) ci += x.ist; return { label: x.label, ziel: cz, ist: x.ist != null ? ci : null, vj: cv }; });
   const quote = Z > 0 ? ist / Z : 0;
   const vsSoll = ist - sollBis;
-  const ampel = !cut ? "neutral" : (ist >= sollBis ? "gruen" : ist >= sollBis * 0.9 ? "gelb" : "rot");
+  const ampel = !cut ? "neutral" : zwAmpel(ist, sollBis);
+  // Zeiträume rund um den Stichtag (Tag/Woche/Monat/Quartal/Jahr)
+  const sumT = (a, b) => days.filter((x) => x.d >= a && x.d <= b).reduce((s, x) => s + x.t, 0);
+  const sumW = (a, b) => days.filter((x) => x.d >= a && x.d <= b).reduce((s, x) => s + x.w, 0);
+  const hasDaily = (a) => !!(data.dailyFrom && a >= data.dailyFrom);
+  const dayOf = (ds) => days.find((x) => x.d === ds) || { d: ds, w: 0, t: 0, why: "" };
+  const after = cut ? zwIso(zwAdd(zwParse(cut), 1)) : yStart;
+  const mkP = (kind, label, a, b, ist, vj, items) => {
+    const ziel = sumT(a, b);
+    const started = !!(cut && a <= cut);
+    const sb = started ? sumT(a, cut < b ? cut : b) : 0;
+    const restW = sumW(after > a ? after : a, b);
+    const isv = started ? ist : null;
+    const rest = Math.max(0, ziel - (isv || 0));
+    return { kind, label, von: a, bis: b, ziel, sollBis: sb, ist: isv, rest, restW, proTag: restW > 0 ? rest / restW : null,
+      quote: ziel > 0 && isv != null ? isv / ziel : null, quoteSoll: sb > 0 && isv != null ? isv / sb : null,
+      ampel: started ? zwAmpel(isv, sb) : "neutral", vj: vj ?? null, items: items || [], complete: !!(cut && cut >= b) };
+  };
+  const periods = {};
+  if (cut) {
+    const dI = (ds) => { const x = dayOf(ds); const iv = ds <= cut ? (hasDaily(ds) ? (+daily[ds] || 0) : null) : null;
+      return { label: ZW_DAY_NAMES[zwParse(ds).getUTCDay()] + " " + ds.slice(8, 10) + "." + ds.slice(5, 7) + ".", d: ds, w: x.w, why: x.why, ziel: x.t, sollBis: ds <= cut ? x.t : 0, ist: iv, ampel: ds <= cut && x.w > 0 && iv != null ? zwAmpel(iv, x.t) : "neutral" }; };
+    // Tag: Stichtag, dazu die letzten 7 Tage
+    const last7 = []; for (let i = 6; i >= 0; i--) last7.push(dI(zwIso(zwAdd(zwParse(cut), -i))));
+    periods.tag = mkP("tag", "Tag " + cut.slice(8, 10) + "." + cut.slice(5, 7) + "." + cut.slice(0, 4), cut, cut, hasDaily(cut) ? (+daily[cut] || 0) : null, null, last7);
+    // Woche
+    const wa = zwIso(mon), wb = zwIso(zwAdd(mon, 6));
+    const wItems = []; for (let i = 0; i < 7; i++) wItems.push(dI(zwIso(zwAdd(mon, i))));
+    periods.woche = mkP("woche", "KW " + wk.week + " (" + wa.slice(8, 10) + "." + wa.slice(5, 7) + ".–" + wb.slice(8, 10) + "." + wb.slice(5, 7) + ".)", wa, wb, hasDaily(wa) ? sumDaily(wa, cut) : null, null, wItems);
+    // Monat (Wochen-Anteile)
+    const ma = cut.slice(0, 7) + "-01", mb = zwIso(new Date(Date.UTC(y, curM + 1, 0)));
+    const mItems = [];
+    let w0 = zwMonday(zwParse(ma));
+    while (zwIso(w0) <= mb) {
+      const a = zwIso(w0) < ma ? ma : zwIso(w0), b0 = zwIso(zwAdd(w0, 6)), b = b0 > mb ? mb : b0;
+      const sbw = a <= cut ? sumT(a, cut < b ? cut : b) : 0;
+      const iv = a <= cut && hasDaily(a) ? sumDaily(a, cut < b ? cut : b) : null;
+      mItems.push({ label: "KW " + zwIsoWeek(w0).week, d: a, bis: b, ziel: sumT(a, b), sollBis: sbw, ist: iv, ampel: a <= cut && iv != null ? zwAmpel(iv, sbw) : "neutral" });
+      w0 = zwAdd(w0, 7);
+    }
+    periods.monat = mkP("monat", ZW_MONTHS[curM] + " " + y, ma, mb, months[curM].ist, months[curM].vj, mItems);
+    // Quartal (Monate)
+    const q = Math.floor(curM / 3), qa = y + "-" + String(q * 3 + 1).padStart(2, "0") + "-01", qb = zwIso(new Date(Date.UTC(y, q * 3 + 3, 0)));
+    const qItems = months.slice(q * 3, q * 3 + 3).map((x) => ({ label: x.label, d: null, ziel: x.ziel, sollBis: x.sollBis, ist: x.ist, ampel: x.ist != null ? zwAmpel(x.ist, x.sollBis) : "neutral" }));
+    periods.quartal = mkP("quartal", "Q" + (q + 1) + " " + y, qa, qb, qItems.reduce((s, x) => s + (x.ist || 0), 0), months.slice(q * 3, q * 3 + 3).reduce((s, x) => s + (x.vj || 0), 0), qItems);
+  }
+  periods.jahr = mkP("jahr", "Jahr " + y, yStart, yEnd, ist, vjTotal, months.map((x) => ({ label: x.label, d: null, ziel: x.ziel, sollBis: x.sollBis, ist: x.ist, ampel: x.ist != null ? zwAmpel(x.ist, x.sollBis) : "neutral" })));
   const vjSame = data.vjSame != null ? +data.vjSame : null;
   return {
     jahr: y, ziel: Z, stichtag: cut, ist, sollBis, anteil, hochrechnung, vsSoll, quote, ampel, rest, restW, proTag,
     openDays, weightedDays: tg.W, saison: tg.saison, vjSame, vjTotal, vvjTotal,
     vjDelta: vjSame != null && vjSame > 0 ? (ist - vjSame) / vjSame : null,
     zielVsVj: vjTotal > 0 ? (Z - vjTotal) / vjTotal : null,
-    months, cum, weeks, week, next, days,
+    months, cum, weeks, week, next, days, periods,
     month: { ...months[curM], monatName: ZW_MONTHS[curM] },
     urlaubTage: days.filter((x) => x.why === "urlaub").length,
     feiertage: days.filter((x) => x.why === "feiertag" && (plan.open_days || {})[String(zwParse(x.d).getUTCDay())] !== "closed").length,
@@ -173,7 +229,7 @@ const AI_TOOL = {
       kurzfazit: { type: "string", description: "2-3 Sätze Gesamtbild mit konkreten Zahlen." },
       abschnitte: {
         type: "array",
-        description: "Genau diese Abschnitte: Zielerreichung & Tempo, Monatsverlauf & Saison, Vorjahresvergleich, Nächste Schritte (Woche/Monat).",
+        description: "Genau diese Abschnitte: Fokus-Zeitraum (laut 'fokus' - Tag/Woche/Monat/Quartal/Jahr), Zielerreichung Jahr & Tempo, Monatsverlauf & Vorjahr, Nächste Schritte.",
         items: { type: "object", properties: { titel: { type: "string" }, text: { type: "string", description: "2-4 Sätze mit Zahlen." } }, required: ["titel", "text"] },
       },
       staerken: { type: "array", items: { type: "string" }, description: "2-3 Stärken." },
@@ -190,6 +246,8 @@ Regeln:
 - Nur die gelieferten Zahlen verwenden, nichts erfinden. Zahlen im österreichischen Format (Tausenderpunkt, Dezimalkomma), Prozent mit einer Nachkommastelle, Verträge als ganze Zahl oder eine Nachkommastelle.
 - Begriffe: Ziel = Jahresziel Verträge; Soll = anteiliges Ziel bis Stichtag laut Öffnungstagen, Betriebsurlaub, Feiertagen und Saison-Gewichtung (71 % bis 30.9., 29 % im Q4); Ist = Verträge laufendes Jahr bis Stichtag; Hochrechnung = Ist ÷ Soll-Anteil; VJ = Vorjahr.
 - Nötig pro Öffnungstag = restliches Ziel ÷ verbleibende gewichtete Öffnungstage (halber Samstag zählt 0,5).
+- "fokus" ist der Berichtszeitraum (Tagesbericht, Wochenbericht, Monatsbericht, Quartalsbericht oder Jahr): Überschrift, Kurzfazit und Maßnahmen beziehen sich ZUERST auf diesen Zeitraum (Ziel, Soll bis Stichtag, Ist, offen, nötig pro Öffnungstag, Aufschlüsselung), danach ordne das Jahr ein.
+- Status: rot = unter 99 % des Solls, gelb = 99-101 % (im Plan), grün = über 101 %.
 - Ist der Status grün: anerkennen und zum Halten/Ausbauen motivieren. Gelb: knapp, konkrete Aufholschritte. Rot: klar benennen, realistischen Aufholplan geben.`;
 async function runAi(apiKey, stats) {
   let last = "Unbekannter Fehler";
@@ -214,7 +272,7 @@ async function runAi(apiKey, stats) {
   return { error: last };
 }
 // Kennzahlen für die KI - ohne Namen/Orte.
-function aiStats(m, plan) {
+function aiStats(m, plan, fokus) {
   const r1 = (x) => x == null ? null : Math.round(x * 10) / 10;
   const od = plan.open_days || {};
   return {
@@ -228,7 +286,16 @@ function aiStats(m, plan) {
     monate: m.months.map((x) => ({ monat: x.label, ziel: r1(x.ziel), ist: x.ist, vj: x.vj })),
     laufendeWoche: { kw: m.week.kw, ziel: r1(m.week.ziel), sollBisher: r1(m.week.sollBis), ist: m.week.ist },
     naechsterOeffnungstag: m.next ? { datum: m.next.d, ziel: r1(m.next.ziel), mitAufholen: r1(m.next.aufholen) } : null,
+    fokus: zwFokusStats(m, fokus),
   };
+}
+function zwFokusStats(m, fokus) {
+  const r1 = (x) => x == null ? null : Math.round(x * 10) / 10;
+  const p = m.periods && m.periods[fokus || "jahr"];
+  if (!p) return null;
+  return { bericht: ZW_BERICHT[p.kind], zeitraum: p.label, von: p.von, bis: p.bis, ziel: r1(p.ziel), sollBisStichtag: r1(p.sollBis), ist: p.ist,
+    erreichungZumSollProzent: p.quoteSoll == null ? null : r1(p.quoteSoll * 100), status: p.ampel, offen: r1(p.rest), noetigProOeffnungstag: r1(p.proTag), abgeschlossen: p.complete,
+    vorjahr: p.vj, aufschluesselung: p.items.map((i) => ({ zeitraum: i.label, ziel: r1(i.ziel), soll: r1(i.sollBis), ist: i.ist, status: i.ampel })) };
 }
 
 // ---------- Daten ----------
@@ -269,7 +336,10 @@ const C = {
   green: rgb(30 / 255, 158 / 255, 90 / 255), amber: rgb(232 / 255, 163 / 255, 23 / 255), red: rgb(214 / 255, 69 / 255, 69 / 255),
   grey: rgb(190 / 255, 201 / 255, 210 / 255), white: rgb(1, 1, 1), zebra: rgb(245 / 255, 249 / 255, 252 / 255),
 };
-const AMPEL = { gruen: [C.green, "Auf Kurs"], gelb: [C.amber, "Knapp dran"], rot: [C.red, "Aufholen angesagt"], neutral: [C.blue, "Startklar"] };
+const AMPEL = { gruen: [C.green, "Vor dem Plan"], gelb: [C.amber, "Im Plan"], rot: [C.red, "Hinter dem Plan"], neutral: [C.blue, "Startklar"] };
+const AMPEL_KURZ = { gruen: "vor Plan", gelb: "im Plan", rot: "hinter Plan", neutral: "–" };
+const ZW_BERICHT = { tag: "Tagesbericht", woche: "Wochenbericht", monat: "Monatsbericht", quartal: "Quartalsbericht", jahr: "Jahresbericht" };
+const ampC = (a) => (AMPEL[a] || AMPEL.neutral)[0];
 function safe(s) {
   return String(s ?? "").replace(/[→⇒➜]/g, "->").replace(/[≈~]/g, "ca. ").replace(/[≥]/g, ">=").replace(/[≤]/g, "<=").replace(/[×]/g, "x")
     .replace(/[^\x20-\x7E\xA0-\xFF–—‘’‚“”„•…€]/g, "");
@@ -280,179 +350,307 @@ function fN(n, d = 0) {
 }
 function fP(x, d = 1) { return x == null || !isFinite(x) ? "–" : fN(x * 100, d) + " %"; }
 function fD(iso) { if (!iso) return "–"; const [y, m, d] = iso.split("-"); return `${d}.${m}.${y}`; }
-async function buildPdf(ctx, plan, ai) {
+// PDF im Look der Dashboard-Auswertung (Nutzervorgabe 16.12.2026): farbiger
+// Status-Kopf mit Fortschrittsring, abgerundete Kennzahl-Kacheln, Etappen-
+// Karten, Diagramme in Rahmen. Seite 1 = Fokus-Zeitraum (je Versand-
+// Rhythmus), dann Jahresübersicht, Details, KI.
+async function buildPdf(ctx, plan, ai, fokus) {
   const m = ctx.model;
   const doc = await PDFDocument.create();
   const F = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
-  let p = doc.addPage([W, H]);
+  let p = null, pageNo = 0;
   const T = (t, x, y, o = {}) => {
     const f = o.bold ? B : F, s = o.size || 10, txt = safe(t);
     let xx = x; if (o.align === "right") xx = x - f.widthOfTextAtSize(txt, s); else if (o.align === "center") xx = x - f.widthOfTextAtSize(txt, s) / 2;
-    p.drawText(txt, { x: xx, y, size: s, font: f, color: o.color || C.ink });
+    p.drawText(txt, { x: xx, y, size: s, font: f, color: o.color || C.ink, opacity: o.op ?? 1 });
   };
-  const R = (x, y, w, h, color, o = {}) => p.drawRectangle({ x, y, width: w, height: h, color, borderColor: o.border, borderWidth: o.border ? (o.bw || 0.8) : 0, opacity: o.op ?? 1 });
+  const tw = (t, s, bold) => (bold ? B : F).widthOfTextAtSize(safe(t), s);
+  const R = (x, y, w, h, color, o = {}) => p.drawRectangle({ x, y, width: w, height: h, color, opacity: o.op ?? 1 });
+  // abgerundetes Rechteck (x,y = links unten)
+  const RR = (x, y, w, h, r, color, o = {}) => {
+    r = Math.max(0, Math.min(r, w / 2, h / 2));
+    const path = `M ${r} 0 H ${w - r} Q ${w} 0 ${w} ${r} V ${h - r} Q ${w} ${h} ${w - r} ${h} H ${r} Q 0 ${h} 0 ${h - r} V ${r} Q 0 0 ${r} 0 Z`;
+    p.drawSvgPath(path, { x, y: y + h, color, opacity: o.op ?? 1, borderColor: o.border, borderWidth: o.border ? (o.bw || 0.8) : undefined, borderOpacity: o.border ? 1 : undefined });
+  };
+  const mix = (a, b, t) => rgb(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t);
+  // Verlauf von links (dunkel) nach rechts (hell) mit runden Ecken
+  const GRAD = { gruen: [rgb(19 / 255, 128 / 255, 74 / 255), C.green], gelb: [rgb(201 / 255, 138 / 255, 12 / 255), C.amber], rot: [rgb(184 / 255, 52 / 255, 52 / 255), C.red], neutral: [C.navy, C.blue] };
+  const gradBox = (x, y, w, h, r, amp) => {
+    const [a, b] = GRAD[amp] || GRAD.neutral;
+    RR(x, y, w, h, r, a); RR(x + w / 2, y, w / 2, h, r, b);
+    const n = 60, sw = (w - 2 * r) / n;
+    for (let i = 0; i < n; i++) R(x + r + i * sw, y, sw + 0.6, h, mix(a, b, i / (n - 1)));
+  };
   const wrap = (txt, f, s, maxW) => {
     const words = safe(txt).split(/\s+/); const lines = []; let cur = "";
     for (const w of words) { const t = cur ? cur + " " + w : w; if (f.widthOfTextAtSize(t, s) > maxW && cur) { lines.push(cur); cur = w; } else cur = t; }
     if (cur) lines.push(cur); return lines;
   };
-  const header = (sub) => {
+  // Fortschrittsring (Mittelpunkt cx,cy; q = Anteil, s = Soll-Anteil)
+  const ring = (cx, cy, r, q, s, big) => {
+    const sw = big ? 9 : 6;
+    p.drawCircle({ x: cx, y: cy, size: r, borderColor: C.white, borderWidth: sw, borderOpacity: 0.28, opacity: 0 });
+    const v = Math.max(0, Math.min(0.9999, q || 0));
+    if (v > 0.001) {
+      const a1 = -Math.PI / 2, a2 = a1 + v * 2 * Math.PI;
+      const x1 = r * Math.cos(a1), y1 = r * Math.sin(a1), x2 = r * Math.cos(a2), y2 = r * Math.sin(a2);
+      p.drawSvgPath(`M ${x1} ${y1} A ${r} ${r} 0 ${v > 0.5 ? 1 : 0} 1 ${x2} ${y2}`, { x: cx, y: cy, borderColor: C.white, borderWidth: sw, borderLineCap: 1, opacity: 0 });
+    }
+    if (s > 0) { const a = -Math.PI / 2 + Math.min(1, s) * 2 * Math.PI; p.drawCircle({ x: cx + r * Math.cos(a), y: cy - r * Math.sin(a), size: big ? 4.5 : 3.2, color: C.navy, borderColor: C.white, borderWidth: 1.2 }); }
+    const pct = fN((q || 0) * 100, 0) + "%";
+    T(pct, cx, cy + (big ? 1 : -4), { bold: true, size: big ? (pct.length > 4 ? 15 : 17) : 12, color: C.white, align: "center" });
+    if (big) T("vom Ziel", cx, cy - 12, { size: 7.5, color: C.white, align: "center", op: 0.9 });
+  };
+  const topBar = (sub) => {
+    // dunkelblauer Kopf wie im bisherigen PDF
+    p = doc.addPage([W, H]);
     R(0, H - 64, W, 64, C.navy); R(0, H - 67, W, 3, C.blue);
-    T("ZIELAUSWERTUNG " + m.jahr, M, H - 24, { bold: true, size: 9, color: C.blue });
+    T("ZIELAUSWERTUNG " + m.jahr + "  ·  " + sub.toUpperCase(), M, H - 24, { bold: true, size: 8.5, color: C.blue });
     T(ctx.name, M, H - 46, { bold: true, size: 19, color: C.white });
-    T(sub, W - M, H - 24, { size: 9, color: C.white, align: "right" });
+    T((ctx.ort ? ctx.ort + "  ·  " : "") + "FH " + plan.fh_nr, W - M, H - 24, { size: 9, color: C.white, align: "right" });
     T("Stand " + fD(m.stichtag) + (ctx.betreuer ? "  ·  Betreuer: " + ctx.betreuer : ""), W - M, H - 44, { size: 10, color: C.white, align: "right" });
   };
-  const footer = (n) => { T("Wertgarantie Performance Dashboard · Zielauswertung", M, 16, { size: 7.5, color: C.muted }); T("Seite " + n, W - M, 16, { size: 7.5, color: C.muted, align: "right" }); };
-  header((ctx.ort ? ctx.ort + "  ·  " : "") + "FH " + plan.fh_nr);
-  // Status-Banner
-  const [ac, at] = AMPEL[m.ampel] || AMPEL.neutral;
-  let y = H - 112;
-  R(M, y, W - 2 * M, 34, ac);
-  const headline = ai?.headline || at;
-  T(headline, M + 14, y + 12, { bold: true, size: 15, color: C.white });
-  const statusTxt = m.stichtag ? (m.vsSoll >= 0 ? `${fN(m.vsSoll, 1)} Verträge VOR dem Soll` : `${fN(-m.vsSoll, 1)} Verträge HINTER dem Soll`) : "Ziel für " + m.jahr;
-  T(statusTxt, W - M - 14, y + 12, { bold: true, size: 12, color: C.white, align: "right" });
-  // KPI-Kacheln
-  y -= 66;
-  const kpis = [
-    ["Jahresziel", fN(m.ziel), "Verträge " + m.jahr],
-    ["Ist " + m.jahr, fN(m.ist), "bis " + fD(m.stichtag)],
-    ["Soll bis Stichtag", fN(m.sollBis, 1), fP(m.anteil) + " des Ziels"],
-    ["Zielerreichung", fP(m.quote), "vom Jahresziel"],
-    ["Hochrechnung", fN(m.hochrechnung), m.hochrechnung != null ? (m.hochrechnung >= m.ziel ? "Ziel wird erreicht" : "fehlen " + fN(m.ziel - m.hochrechnung)) : "noch zu früh"],
-    ["Vorjahr gl. Zeitraum", fN(m.vjSame), m.vjDelta != null ? (m.vjDelta >= 0 ? "+" : "") + fP(m.vjDelta) + " zum VJ" : "VJ gesamt " + fN(m.vjTotal)],
-  ];
-  const kw = (W - 2 * M - 5 * 8) / 6;
-  kpis.forEach((k, i) => {
-    const x = M + i * (kw + 8);
-    R(x, y, kw, 54, C.light); R(x, y + 51, kw, 3, i === 4 ? ac : C.blue);
-    T(k[0].toUpperCase(), x + 9, y + 38, { bold: true, size: 7.5, color: C.muted });
-    T(k[1], x + 9, y + 17, { bold: true, size: 18, color: C.navy });
-    T(k[2], x + 9, y + 6, { size: 7.5, color: C.muted });
-  });
-  // Fortschrittsbalken
-  y -= 30;
-  const bw = W - 2 * M, mx = Math.max(m.ziel, m.ist, 1);
-  R(M, y, bw, 12, C.line);
-  R(M, y, Math.min(bw, bw * m.ist / mx), 12, ac);
-  const sx = M + bw * Math.min(1, m.sollBis / mx);
-  R(sx - 1, y - 4, 2, 20, C.navy);
-  T("Soll bis Stichtag " + fN(m.sollBis, 1), sx, y - 13, { size: 7.5, color: C.navy, align: sx > W - M - 80 ? "right" : "center", bold: true });
-  T("Ist " + fN(m.ist), M + 4, y + 2.5, { size: 7.5, color: C.white, bold: true });
-  T("Ziel " + fN(m.ziel), M + bw * m.ziel / mx, y + 16, { size: 7.5, color: C.muted, align: "right", bold: true });
-  // Monatsbalken (links) + Ziele-Karten (rechts)
-  const chartTop = y - 30, chartH = 215, chartW = 520, cx0 = M + 26, cy0 = chartTop - chartH;
-  T("Monatsverlauf – Ziel, Ist " + m.jahr + " und Vorjahr", M, chartTop + 4, { bold: true, size: 11, color: C.navy });
-  const maxV = Math.max(1, ...m.months.map((x) => Math.max(x.ziel, x.ist || 0, x.vj || 0))) * 1.12;
-  const gw = (chartW - 26) / 12, b3 = (gw - 10) / 3;
-  for (let i = 0; i <= 4; i++) { const yy = cy0 + 18 + (chartH - 40) * i / 4; R(cx0, yy, chartW - 26, 0.5, C.line); T(fN(maxV * i / 4), cx0 - 4, yy - 3, { size: 6.5, color: C.muted, align: "right" }); }
-  const sc = (v) => (chartH - 40) * v / maxV;
-  m.months.forEach((x, i) => {
-    const gx = cx0 + i * gw + 5, by = cy0 + 18;
-    R(gx, by, b3, sc(x.ziel), C.grey);
-    if (x.ist != null) R(gx + b3, by, b3, sc(x.ist), x.ist >= x.ziel ? C.green : C.blue);
-    R(gx + 2 * b3, by, b3, sc(x.vj || 0), C.navy, { op: 0.35 });
-    T(x.label, gx + gw / 2 - 5, by - 11, { size: 7.5, color: C.muted, align: "center" });
-    if (x.ist != null) T(fN(x.ist), gx + b3 * 1.5, by + sc(x.ist) + 3, { size: 6.5, color: C.ink, align: "center", bold: true });
-  });
-  const lg = [[C.grey, "Ziel"], [C.blue, "Ist " + m.jahr], [C.green, "Ist >= Ziel"], [C.navy, "Vorjahr"]];
-  lg.forEach(([c, t], i) => { R(cx0 + i * 82, cy0 - 12, 8, 8, c, { op: c === C.navy ? 0.35 : 1 }); T(t, cx0 + i * 82 + 11, cy0 - 11, { size: 7.5, color: C.muted }); });
-  // Karten rechts
-  const kx = M + chartW + 18, kwid = W - M - kx;
-  const cards = [
-    ["DIESER MONAT · " + m.month.monatName.toUpperCase(), `Ziel ${fN(m.month.ziel, 1)}  ·  Ist ${fN(m.month.ist)}`, m.month.ist != null ? (m.month.ist >= m.month.ziel ? "Monatsziel erreicht!" : `noch ${fN(m.month.ziel - (m.month.ist || 0), 1)} bis zum Monatsziel`) : ""],
-    ["DIESE WOCHE · KW " + m.week.kw, `Ziel ${fN(m.week.ziel, 1)}  ·  Ist ${m.week.ist != null ? fN(m.week.ist) : "–"}`, `${fD(m.week.von)} – ${fD(m.week.bis)}`],
-    ["NÄCHSTER ÖFFNUNGSTAG", m.next ? `${fD(m.next.d)}: Ziel ${fN(m.next.ziel, 1)}` : "–", m.next && m.next.aufholen != null ? `mit Aufholen: ${fN(m.next.aufholen, 1)} Verträge` : ""],
-    ["BIS JAHRESENDE", `noch ${fN(m.rest, 1)} Verträge`, m.proTag != null ? `= ${fN(m.proTag, 2)} pro Öffnungstag (${fN(m.restW, 1)} Tage)` : ""],
-  ];
-  let ky = chartTop - 4;
-  cards.forEach((c, i) => {
-    const h = 46; ky -= h;
-    R(kx, ky, kwid, h - 6, i === 3 ? C.navy : C.light);
-    T(c[0], kx + 10, ky + h - 20, { bold: true, size: 7.5, color: i === 3 ? C.blue : C.muted });
-    T(c[1], kx + 10, ky + h - 33, { bold: true, size: 11, color: i === 3 ? C.white : C.navy });
-    T(c[2], kx + 10, ky + 3 + 0, { size: 7.5, color: i === 3 ? C.white : C.muted });
-  });
-  footer(1);
-  // ---------- Seite 2 ----------
-  p = doc.addPage([W, H]);
-  header("Details & Monatstabelle");
-  y = H - 96;
-  T("Kumulierter Verlauf – Ziel vs. Ist vs. Vorjahr", M, y, { bold: true, size: 11, color: C.navy });
-  const lx0 = M + 30, ly0 = y - 170, lw = 360, lh = 150;
-  const lmax = Math.max(1, m.ziel, ...m.cum.map((x) => Math.max(x.ist || 0, x.vj || 0))) * 1.08;
-  for (let i = 0; i <= 4; i++) { const yy = ly0 + lh * i / 4; R(lx0, yy, lw, 0.5, C.line); T(fN(lmax * i / 4), lx0 - 4, yy - 3, { size: 6.5, color: C.muted, align: "right" }); }
-  const px = (i) => lx0 + lw * i / 11, py = (v) => ly0 + lh * v / lmax;
-  const line = (pts, col, wd) => { for (let i = 1; i < pts.length; i++) p.drawLine({ start: pts[i - 1], end: pts[i], thickness: wd, color: col }); };
-  line(m.cum.map((x, i) => ({ x: px(i), y: py(x.ziel) })), C.grey, 2);
-  line(m.cum.map((x, i) => ({ x: px(i), y: py(x.vj) })), C.navy, 1);
-  const ip = m.cum.map((x, i) => x.ist != null ? { x: px(i), y: py(x.ist) } : null).filter(Boolean);
-  line(ip, C.blue, 2.5); ip.forEach((q) => p.drawCircle({ x: q.x, y: q.y, size: 2.5, color: C.blue }));
-  m.cum.forEach((x, i) => T(x.label, px(i), ly0 - 11, { size: 6.5, color: C.muted, align: "center" }));
-  [[C.grey, "Ziel kumuliert"], [C.blue, "Ist kumuliert"], [C.navy, "Vorjahr kumuliert"]].forEach(([c, t], i) => { R(lx0 + i * 105, ly0 - 26, 10, 3, c); T(t, lx0 + i * 105 + 13, ly0 - 28, { size: 7.5, color: C.muted }); });
-  // Monatstabelle rechts
-  const tx = M + 420, tw = W - M - tx;
-  const cols = [["Monat", 0.16], ["Öffnungst.", 0.16], ["Ziel", 0.14], ["Ist", 0.12], ["Erreichung", 0.16], ["VJ", 0.12], ["zu VJ", 0.14]];
-  let ty = y - 6;
-  R(tx, ty - 14, tw, 16, C.navy);
-  let cxp = tx; cols.forEach(([h, w]) => { T(h, cxp + (h === "Monat" ? 4 : w * tw - 4), ty - 9, { bold: true, size: 7.5, color: C.white, align: h === "Monat" ? undefined : "right" }); cxp += w * tw; });
-  ty -= 14;
-  const curYm = m.stichtag ? m.stichtag.slice(0, 7) : null;
-  const rowsT = m.months.map((x) => { const lfd = curYm === m.jahr + "-" + String(x.m + 1).padStart(2, "0"); const basis = lfd ? x.sollBis : x.ziel; return [x.label + (lfd ? " (lfd.)" : ""), fN(x.offen, 1), fN(x.ziel, 1), x.ist != null ? fN(x.ist) : "–", x.ist != null && basis > 0 ? fP(x.ist / basis, 0) + (lfd ? "**" : "") : "–", fN(x.vj), x.ist != null && x.vj > 0 && !lfd ? ((x.ist - x.vj) >= 0 ? "+" : "") + fN(x.ist - x.vj) : "–"]; });
-  rowsT.push(["Gesamt", fN(m.weightedDays, 1), fN(m.ziel), fN(m.ist), fP(m.quote, 0), fN(m.vjTotal), m.vjSame != null ? ((m.ist - m.vjSame) >= 0 ? "+" : "") + fN(m.ist - m.vjSame) + "*" : "–"]);
-  rowsT.forEach((r, ri) => {
-    ty -= 13.5; const last = ri === rowsT.length - 1;
-    if (ri % 2 === 0 || last) R(tx, ty - 3.5, tw, 13.5, last ? C.light : C.zebra);
-    let xx = tx; r.forEach((v, ci) => {
-      const w = cols[ci][1] * tw;
-      let col = C.ink;
-      if (ci === 4 && v !== "–") col = parseFloat(v) >= 100 ? C.green : C.ink;
-      T(v, ci === 0 ? xx + 4 : xx + w - 4, ty, { size: 8, bold: last || ci === 3, color: col, align: ci === 0 ? undefined : "right" });
-      xx += w;
+  const footer = () => { pageNo++; T("Wertgarantie Performance Dashboard · Zielauswertung", M, 14, { size: 7, color: C.muted }); T("Seite " + pageNo, W - M, 14, { size: 7, color: C.muted, align: "right" }); };
+  // Kopf-Karte im Dashboard-Look
+  const hero = (y, amp, q, s, kicker, title, sub, rightLbl, rightVal, rightSub) => {
+    const h = 86;
+    gradBox(M, y, W - 2 * M, h, 12, amp);
+    ring(M + 50, y + h / 2, 30, q, s, true);
+    T(kicker.toUpperCase(), M + 98, y + 60, { bold: true, size: 8, color: C.white, op: 0.9 });
+    T(title, M + 98, y + 40, { bold: true, size: 17, color: C.white });
+    T(sub, M + 98, y + 21, { size: 9.5, color: C.white, op: 0.95 });
+    T(rightLbl.toUpperCase(), W - M - 16, y + 60, { bold: true, size: 7.5, color: C.white, align: "right", op: 0.9 });
+    T(rightVal, W - M - 16, y + 30, { bold: true, size: 28, color: C.white, align: "right" });
+    T(rightSub, W - M - 16, y + 15, { size: 8, color: C.white, align: "right", op: 0.9 });
+    return y - 10;
+  };
+  const kpiRow = (y, tiles) => {
+    const h = 52, gap = 8, w = (W - 2 * M - gap * (tiles.length - 1)) / tiles.length;
+    tiles.forEach((k, i) => {
+      const x = M + i * (w + gap), col = k[3] || C.blue;
+      RR(x, y - h, w, h, 8, C.zebra); RR(x, y - 3, w, 3, 1.5, col);
+      T(k[0].toUpperCase(), x + 10, y - 16, { bold: true, size: 7, color: C.muted });
+      T(k[1], x + 10, y - 35, { bold: true, size: 18, color: k[4] || C.navy });
+      T(k[2], x + 10, y - 46, { size: 7, color: C.muted, bold: !!k[5] });
     });
+    return y - h - 8;
+  };
+  const steps = (y, cards) => {
+    const h = 54, gap = 8, w = (W - 2 * M - gap * (cards.length - 1)) / cards.length;
+    cards.forEach((c, i) => {
+      const x = M + i * (w + gap), dark = c.dark;
+      RR(x, y - h, w, h, 9, dark ? C.navy : C.white, dark ? {} : { border: C.line, bw: 1 });
+      T(c.l.toUpperCase(), x + 10, y - 15, { bold: true, size: 7, color: dark ? rgb(127 / 255, 211 / 255, 245 / 255) : C.muted });
+      T(c.v, x + 10, y - 31, { bold: true, size: 12.5, color: dark ? C.white : C.navy });
+      T(c.s, x + 10, y - 42, { size: 7, color: dark ? rgb(207 / 255, 231 / 255, 243 / 255) : C.muted });
+      if (c.bar != null) { RR(x + 10, y - h + 5, w - 20, 4, 2, dark ? rgb(1, 1, 1) : C.line, dark ? { op: 0.25 } : {}); if (c.bar > 0) RR(x + 10, y - h + 5, Math.max(4, (w - 20) * Math.min(1, c.bar)), 4, 2, c.barC || C.blue); }
+    });
+    return y - h - 8;
+  };
+  const box = (x, y, w, h, title) => { RR(x, y - h, w, h, 10, C.white, { border: C.line, bw: 1 }); T(title, x + 12, y - 17, { bold: true, size: 10, color: C.navy }); };
+  // Balkendiagramm (gruppiert) in einem Rahmen
+  const barChart = (x, y, w, h, items, series, legend) => {
+    const L = 30, top = y - 30, bot = y - h + 30, ch = top - bot, cw = w - L - 14;
+    const mx = Math.max(0.5, ...items.flatMap((it) => series.map((s) => +s.v(it) || 0))) * 1.15;
+    for (let i = 0; i <= 4; i++) { const yy = bot + ch * i / 4; R(x + L, yy, cw, 0.5, C.line); T(fN(mx * i / 4, mx < 8 ? 1 : 0), x + L - 4, yy - 2.5, { size: 6.2, color: C.muted, align: "right" }); }
+    const gw = cw / items.length, bw = Math.min(18, (gw - 8) / series.length);
+    items.forEach((it, i) => {
+      const gx = x + L + i * gw + (gw - bw * series.length) / 2;
+      series.forEach((s, si) => {
+        const v = s.v(it); if (v == null) return;
+        const hh = ch * (+v || 0) / mx; const bx = gx + si * bw;
+        if (hh > 0.4) RR(bx + 0.6, bot, bw - 1.2, hh, Math.min(2.5, hh / 2), s.c(it), { op: s.op || 1 });
+        if (s.lbl && v != null) T(fN(v), bx + bw / 2, bot + hh + 3, { size: 6.5, bold: true, align: "center" });
+      });
+      T(it.label, x + L + i * gw + gw / 2, bot - 10, { size: 6.8, color: it.w === 0 ? C.grey : C.muted, align: "center" });
+    });
+    let lx = x + L;
+    legend.forEach(([c, t, op]) => { RR(lx, y - h + 8, 8, 8, 2, c, { op: op || 1 }); T(t, lx + 11, y - h + 9, { size: 7, color: C.muted }); lx += tw(t, 7) + 26; });
+  };
+  const ampLbl = (a) => (AMPEL[a] || AMPEL.neutral)[1];
+
+  // ---------- Seite 1: Fokus-Zeitraum ----------
+  const fp = fokus && fokus !== "jahr" && m.periods ? m.periods[fokus] : null;
+  if (fp) {
+    topBar(ZW_BERICHT[fp.kind]);
+    const lbl = ZW_FOKUS_LBL[fp.kind];
+    const dv = fp.ist != null ? fp.ist - fp.sollBis : null;
+    let y = hero(H - 168, fp.ampel, fp.quote, fp.ziel > 0 ? fp.sollBis / fp.ziel : 0, ampLbl(fp.ampel) + "  ·  " + ZW_BERICHT[fp.kind],
+      fp.label, fp.ist == null ? "Für diesen Zeitraum liegen noch keine Tageswerte vor." : `Ist ${fN(fp.ist)} von ${fN(fp.ziel, 1)}  ·  ${Math.abs(dv) < 0.05 ? "genau auf Soll" : (dv >= 0 ? fN(dv, 1) + " vor" : fN(-dv, 1) + " hinter") + " dem Soll"} (${fN(fp.sollBis, 1)})`,
+      "nötig pro Öffnungstag", fp.proTag != null ? fN(fp.proTag, 2) : (fp.complete ? "fertig" : "–"), `noch ${fN(fp.rest, 1)} Verträge · ${fN(fp.restW, 1)} Tage`);
+    y = kpiRow(y, [
+      ["Ziel " + lbl, fN(fp.ziel, 1), fD(fp.von) + (fp.von !== fp.bis ? " – " + fD(fp.bis) : "")],
+      ["Soll bis Stichtag", fN(fp.sollBis, 1), "Stand " + fD(m.stichtag)],
+      ["Ist " + lbl, fp.ist != null ? fN(fp.ist) : "–", fp.complete ? "Zeitraum abgeschlossen" : "bis " + fD(m.stichtag)],
+      ["Erreichung zum Soll", fp.quoteSoll != null ? fP(fp.quoteSoll) : "–", AMPEL_KURZ[fp.ampel], ampC(fp.ampel), ampC(fp.ampel), true],
+      ["Noch offen", fN(fp.rest, 1), "bis Ende " + lbl],
+      ["Vorjahr " + lbl, fp.vj != null ? fN(fp.vj) : "–", fp.vj != null ? "ganzer Zeitraum " + (m.jahr - 1) : "keine Tageswerte im Vorjahr"],
+    ]);
+    const items = fp.items || [];
+    const bh = Math.max(200, y - 104), lw = 470;
+    const aufLbl = fp.kind === "tag" ? "Die letzten 7 Tage" : fp.kind === "woche" ? "Tage der Woche" : fp.kind === "monat" ? "Wochen im Monat" : "Monate im Quartal";
+    box(M, y, lw, bh, aufLbl + " – Ziel und Ist");
+    barChart(M, y, lw, bh, items, [{ v: (it) => it.ziel, c: () => C.grey }, { v: (it) => it.ist, c: (it) => ampC(it.ampel), lbl: true }],
+      [[C.grey, "Ziel"], [C.green, "vor Plan"], [C.amber, "im Plan"], [C.red, "hinter Plan"]]);
+    const tx = M + lw + 10, twd = W - M - tx;
+    box(tx, y, twd, bh, "Aufschlüsselung");
+    const cols = [["Zeitraum", 0.32], ["Ziel", 0.14], ["Soll", 0.14], ["Ist", 0.12], ["Status", 0.28]];
+    let ty = y - 34; let cx = tx + 8; const iw = twd - 16;
+    cols.forEach(([h, w], ci) => { T(h.toUpperCase(), ci === 0 ? cx : cx + w * iw - 4, ty, { bold: true, size: 6.8, color: C.muted, align: ci === 0 ? undefined : "right" }); cx += w * iw; });
+    R(tx + 8, ty - 5, iw, 1, C.line);
+    items.forEach((x, ri) => {
+      ty -= 16.5;
+      const closed = x.w === 0 && (fp.kind === "tag" || fp.kind === "woche");
+      if (x.ist != null && !closed) RR(tx + 8 + iw * 0.72 + 4, ty - 4, iw * 0.28 - 8, 13, 6.5, ampC(x.ampel), { op: 0.14 });
+      const vals = [x.label + (closed ? (x.why === "feiertag" ? " · Feiertag" : x.why === "urlaub" ? " · Urlaub" : " · zu") : ""), fN(x.ziel, 1), x.sollBis ? fN(x.sollBis, 1) : "–", x.ist != null ? fN(x.ist) : "–", x.ist != null && !closed ? AMPEL_KURZ[x.ampel] : "–"];
+      let xx = tx + 8; vals.forEach((v, ci) => { const w = cols[ci][1] * iw; T(v, ci === 0 ? xx : ci === 4 ? xx + w / 2 + 2 : xx + w - 4, ty, { size: 8, bold: ci >= 3, color: ci === 4 && v !== "–" ? ampC(x.ampel) : closed ? C.muted : C.ink, align: ci === 0 ? undefined : ci === 4 ? "center" : "right" }); xx += w; });
+      R(tx + 8, ty - 5.5, iw, 0.5, C.line);
+    });
+    y -= bh + 10;
+    // Jahr im Blick
+    const ja = m.sollBis > 0 ? m.ist / m.sollBis : null;
+    kpiRow(y, [
+      ["Jahr " + m.jahr + " – Ziel", fN(m.ziel), "Jahresziel"],
+      ["Ist " + m.jahr, fN(m.ist), fP(m.quote) + " vom Jahresziel"],
+      ["Soll bis Stichtag", fN(m.sollBis, 1), fP(m.anteil) + " des Ziels"],
+      ["Jahr zum Soll", fP(ja), ampLbl(m.ampel), ampC(m.ampel), ampC(m.ampel), true],
+      ["Hochrechnung", fN(m.hochrechnung), m.hochrechnung != null ? (m.hochrechnung >= m.ziel ? "Ziel wird erreicht" : "fehlen " + fN(m.ziel - m.hochrechnung)) : "noch zu früh"],
+      ["Jahr: pro Öffnungstag", fN(m.proTag, 2), "noch " + fN(m.rest, 1) + " Verträge"],
+    ]);
+    footer();
+  }
+
+  // ---------- Jahresübersicht ----------
+  topBar(fp ? "Jahresübersicht" : "Jahresbericht");
+  const ac = ampC(m.ampel);
+  const ja = m.sollBis > 0 ? m.ist / m.sollBis : null;
+  const dvJ = m.vsSoll;
+  let y = hero(H - 168, m.ampel, m.quote, m.anteil, ampLbl(m.ampel) + "  ·  Stand " + fD(m.stichtag), (!fp && ai?.headline) || ("Jahresziel " + m.jahr + ": " + fN(m.ziel) + " Verträge"),
+    m.stichtag ? `${dvJ >= 0 ? fN(dvJ, 1) + " Verträge vor" : fN(-dvJ, 1) + " Verträge hinter"} dem Soll  ·  Hochrechnung ${fN(m.hochrechnung)} von ${fN(m.ziel)}` : "Das Jahr hat noch nicht begonnen.",
+    "nötig pro Öffnungstag", fN(m.proTag, 2), `noch ${fN(m.rest, 1)} Verträge · ${fN(m.restW, 1)} Tage`);
+  y = kpiRow(y, [
+    ["Jahresziel", fN(m.ziel), m.zielVsVj != null ? (m.zielVsVj >= 0 ? "+" : "") + fP(m.zielVsVj) + " zum Vorjahr" : "Verträge " + m.jahr],
+    ["Ist " + m.jahr, fN(m.ist), "bis " + fD(m.stichtag)],
+    ["Soll bis Stichtag", fN(m.sollBis, 1), fP(m.anteil) + " des Jahresziels"],
+    ["Erreichung zum Soll", fP(ja), fP(m.quote) + " vom Jahresziel", ac, ac, true],
+    ["Hochrechnung", fN(m.hochrechnung), m.hochrechnung != null ? (m.hochrechnung >= m.ziel ? "Ziel wird erreicht" : "fehlen " + fN(m.ziel - m.hochrechnung)) : "noch zu früh", ac],
+    ["Vorjahr gl. Zeitraum", fN(m.vjSame), m.vjDelta != null ? (m.vjDelta >= 0 ? "+" : "") + fP(m.vjDelta) + " · VJ gesamt " + fN(m.vjTotal) : "VJ gesamt " + fN(m.vjTotal)],
+  ]);
+  const mo = m.month, wk = m.week;
+  y = steps(y, [
+    { l: "Nächster Öffnungstag", v: m.next ? fD(m.next.d) + " · " + ZW_DAY_NAMES[zwParse(m.next.d).getUTCDay()] : "–", s: m.next ? `Tagesziel ${fN(m.next.ziel, 1)}${m.next.aufholen != null ? " · mit Aufholen " + fN(m.next.aufholen, 1) : ""}` : "" },
+    { l: "Diese Woche · KW " + wk.kw, v: (wk.ist != null ? fN(wk.ist) : "–") + " / " + fN(wk.ziel, 1), s: fD(wk.von) + " – " + fD(wk.bis), bar: wk.ziel > 0 ? (wk.ist || 0) / wk.ziel : 0, barC: ampC(zwAmpel(wk.ist, wk.sollBis)) },
+    { l: "Dieser Monat · " + mo.monatName, v: fN(mo.ist) + " / " + fN(mo.ziel, 1), s: mo.ist != null && mo.ist >= mo.ziel ? "Monatsziel erreicht!" : "noch " + fN(Math.max(0, mo.ziel - (mo.ist || 0)), 1) + " bis zum Monatsziel", bar: mo.ziel > 0 ? (mo.ist || 0) / mo.ziel : 0, barC: ampC(zwAmpel(mo.ist, mo.sollBis)) },
+    { l: "Bis Jahresende", v: "noch " + fN(m.rest, 1) + " Verträge", s: fN(m.proTag, 2) + " pro Öffnungstag · " + fN(m.restW, 1) + " Öffnungstage", bar: m.ziel > 0 ? m.ist / m.ziel : 0, barC: rgb(127 / 255, 211 / 255, 245 / 255), dark: true },
+  ]);
+  const ch = y - 26, half = (W - 2 * M - 10) / 2;
+  box(M, y, half, ch, "Monatsverlauf – Ziel, Ist und Vorjahr");
+  barChart(M, y, half, ch, m.months, [
+    { v: (it) => it.ziel, c: () => C.grey },
+    { v: (it) => it.ist, c: (it) => ampC(zwAmpel(it.ist, it.sollBis)), lbl: true },
+    { v: (it) => it.vj || 0, c: () => C.navy, op: 0.32 }],
+    [[C.grey, "Ziel"], [C.green, "vor Plan"], [C.amber, "im Plan"], [C.red, "hinter Plan"], [C.navy, "Vorjahr", 0.32]]);
+  // kumulierter Verlauf
+  const bx = M + half + 10;
+  box(bx, y, half, ch, "Kumulierter Verlauf");
+  {
+    const L = 34, top = y - 30, bot = y - ch + 30, hh = top - bot, cw = half - L - 16;
+    const lmax = Math.max(1, m.ziel, ...m.cum.map((x) => Math.max(x.ist || 0, x.vj || 0))) * 1.08;
+    for (let i = 0; i <= 4; i++) { const yy = bot + hh * i / 4; R(bx + L, yy, cw, 0.5, C.line); T(fN(lmax * i / 4), bx + L - 4, yy - 2.5, { size: 6.2, color: C.muted, align: "right" }); }
+    const px = (i) => bx + L + cw * i / 11, py = (v) => bot + hh * v / lmax;
+    const ip = m.cum.map((x, i) => x.ist != null ? [px(i), py(x.ist)] : null).filter(Boolean);
+    if (ip.length > 1) {
+      const ox = bx + L, oy = top; // SVG-Ursprung links oben
+      const d = ip.map((q, i) => (i ? "L " : "M ") + (q[0] - ox) + " " + (oy - q[1])).join(" ") + ` L ${ip[ip.length - 1][0] - ox} ${oy - bot} L ${ip[0][0] - ox} ${oy - bot} Z`;
+      p.drawSvgPath(d, { x: ox, y: oy, color: C.blue, opacity: 0.12 });
+    }
+    const line = (pts, col, wd, dash) => { for (let i = 1; i < pts.length; i++) p.drawLine({ start: { x: pts[i - 1][0], y: pts[i - 1][1] }, end: { x: pts[i][0], y: pts[i][1] }, thickness: wd, color: col, dashArray: dash, opacity: 1 }); };
+    line(m.cum.map((x, i) => [px(i), py(x.ziel)]), C.grey, 2.2, [5, 3]);
+    line(m.cum.map((x, i) => [px(i), py(x.vj)]), rgb(80 / 255, 100 / 255, 118 / 255), 1);
+    line(ip, C.blue, 2.6); ip.forEach((q) => p.drawCircle({ x: q[0], y: q[1], size: 2.8, color: C.blue, borderColor: C.white, borderWidth: 1 }));
+    m.cum.forEach((x, i) => T(x.label, px(i), bot - 10, { size: 6.8, color: C.muted, align: "center" }));
+    let lx = bx + L;
+    [[C.grey, "Ziel kumuliert"], [C.blue, "Ist kumuliert"], [C.navy, "Vorjahr kumuliert"]].forEach(([c, t]) => { RR(lx, y - ch + 10, 12, 3.5, 1.5, c); T(t, lx + 15, y - ch + 9, { size: 7, color: C.muted }); lx += tw(t, 7) + 30; });
+  }
+  footer();
+
+  // ---------- Details: Monatstabelle + Grundlagen ----------
+  topBar("Monatstabelle & Grundlagen");
+  y = H - 82;
+  const tH = 300;
+  box(M, y, W - 2 * M, tH, "Monatstabelle " + m.jahr);
+  const curYm = m.stichtag ? m.stichtag.slice(0, 7) : null;
+  const cols = [["Monat", 0.12], ["Öffnungstage", 0.11], ["Urlaub", 0.08], ["Ziel", 0.1], ["Soll bis Stichtag", 0.13], ["Ist", 0.09], ["Erreichung", 0.13], ["Vorjahr", 0.1], ["zum VJ", 0.14]];
+  const iw = W - 2 * M - 24; let ty = y - 36; let cx = M + 12;
+  cols.forEach(([h, w], ci) => { T(h.toUpperCase(), ci === 0 ? cx : cx + w * iw - 4, ty, { bold: true, size: 6.8, color: C.muted, align: ci === 0 ? undefined : "right" }); cx += w * iw; });
+  R(M + 12, ty - 5, iw, 1.2, C.line);
+  const rows = m.months.map((x) => {
+    const lfd = curYm === m.jahr + "-" + String(x.m + 1).padStart(2, "0");
+    const q = x.ist != null && x.sollBis > 0 ? x.ist / x.sollBis : null;
+    return { lfd, amp: x.ist != null ? zwAmpel(x.ist, x.sollBis) : "neutral", v: [x.label + (lfd ? " (lfd.)" : ""), fN(x.offen, 1), x.urlaub ? String(x.urlaub) : "–", fN(x.ziel, 1), x.ist != null ? fN(x.sollBis, 1) : "–", x.ist != null ? fN(x.ist) : "–", q != null ? fP(q) : "–", fN(x.vj), x.ist != null && !lfd ? ((x.ist - x.vj) >= 0 ? "+" : "") + fN(x.ist - x.vj) : "–"] };
   });
-  wrap("* Vorjahr gleicher Zeitraum bis Stichtag. ** laufender Monat: Ist im Verhältnis zum Soll bis Stichtag. Monatsziele nach Öffnungstagen, Feiertagen, Betriebsurlaub" + (m.saison ? " und Saison (71 % bis 30.9., 29 % Q4)." : "."), F, 6.5, tw).forEach((l, i) => T(l, tx, ty - 16 - i * 8.5, { size: 6.5, color: C.muted }));
-  // Einstellungen
-  let sy = ly0 - 52;
-  T("Grundlagen der Zielverteilung", M, sy, { bold: true, size: 11, color: C.navy }); sy -= 16;
+  rows.push({ tot: true, amp: m.ampel, v: ["Gesamt", fN(m.weightedDays, 1), m.urlaubTage ? String(m.urlaubTage) : "–", fN(m.ziel), fN(m.sollBis, 1), fN(m.ist), fP(ja), fN(m.vjTotal), m.vjSame != null ? ((m.ist - m.vjSame) >= 0 ? "+" : "") + fN(m.ist - m.vjSame) + "*" : "–"] });
+  rows.forEach((r) => {
+    ty -= 18;
+    if (r.lfd || r.tot) RR(M + 8, ty - 5.5, iw + 8, 16, 4, r.tot ? C.zebra : C.light);
+    if (r.v[6] !== "–") RR(M + 12 + iw * 0.63 + 6, ty - 3.5, iw * 0.13 - 6, 12.5, 6, ampC(r.amp), { op: 0.15 });
+    let xx = M + 12;
+    r.v.forEach((v, ci) => { const w = cols[ci][1] * iw; T(v, ci === 0 ? xx : xx + w - 4, ty, { size: 8.3, bold: r.tot || ci === 5 || ci === 6, color: ci === 6 && v !== "–" ? ampC(r.amp) : C.ink, align: ci === 0 ? undefined : "right" }); xx += w; });
+    if (!r.tot) R(M + 12, ty - 6.5, iw, 0.5, C.line);
+  });
+  T("Erreichung = Ist im Verhältnis zum Soll bis Stichtag · rot unter 99 %, gelb 99–101 %, grün über 101 % · * Vorjahr gleicher Zeitraum · Öffnungstage gewichtet (halber Samstag = 0,5).", M + 12, y - tH + 10, { size: 6.8, color: C.muted });
+  y -= tH + 10;
+  const gH = y - 26;
+  box(M, y, W - 2 * M, gH, "Grundlagen der Zielverteilung");
   const od = plan.open_days || {};
   const odTxt = ["1", "2", "3", "4", "5", "6", "0"].map((k) => ZW_DAY_NAMES[+k] + " " + (od[k] === "full" ? "ganz" : od[k] === "half" ? "halb" : "zu")).join("  ·  ");
   const urlaubTxt = (plan.urlaub || []).filter((u) => u.von && u.bis).map((u) => `${u.label || "Betriebsurlaub"} ${fD(u.von)}–${fD(u.bis)}`).join("; ") || "kein Betriebsurlaub";
-  [["Öffnungstage", odTxt], ["Betriebsurlaub", urlaubTxt], ["Gewichtung", m.saison ? "Wertgarantie-Saison: 71 % bis 30.09., 29 % im Q4, je nach Öffnungstagen" : "gleichmäßig auf alle Öffnungstage"],
+  let sy = y - 36;
+  [["Öffnungstage", odTxt], ["Betriebsurlaub", urlaubTxt], ["Gewichtung", m.saison ? "Wertgarantie-Saison: 71 % bis 30.09., 29 % im Q4, verteilt nach Öffnungstagen" : "gleichmäßig auf alle Öffnungstage"],
    ["Öffnungstage gesamt", `${fN(m.openDays)} Tage (gewichtet ${fN(m.weightedDays, 1)}), ${fN(m.urlaubTage)} Urlaubstage, Feiertage AT berücksichtigt`]].forEach(([k, v]) => {
-    T(k, M, sy, { bold: true, size: 8, color: C.muted });
-    const ls = wrap(v, F, 8.5, 300); ls.forEach((l, i) => T(l, M + 105, sy - i * 11, { size: 8.5 })); sy -= 11 * ls.length + 4;
+    T(k, M + 12, sy, { bold: true, size: 8, color: C.muted });
+    const ls = wrap(v, F, 8.5, W - 2 * M - 150); ls.forEach((l, i) => T(l, M + 130, sy - i * 11, { size: 8.5 })); sy -= 11 * ls.length + 5;
   });
-  footer(2);
-  // ---------- Seite 3: KI ----------
+  footer();
+
+  // ---------- KI ----------
   if (ai && ai.kurzfazit) {
-    p = doc.addPage([W, H]);
-    header("KI-Analyse");
-    let ay = H - 96;
-    T(ai.headline || "KI-Analyse", M, ay, { bold: true, size: 15, color: C.navy }); ay -= 20;
-    const para = (txt, size = 9.5, x = M, wmax = W - 2 * M, col = C.ink) => { for (const l of wrap(txt, F, size, wmax)) { T(l, x, ay, { size, color: col }); ay -= size + 3.5; } };
-    para(ai.kurzfazit, 10.5); ay -= 6;
-    const colW = (W - 2 * M - 20) / 2;
-    const startY = ay; let leftY = ay, rightY = ay;
-    (ai.abschnitte || []).forEach((a, i) => {
-      const left = i % 2 === 0; ay = left ? leftY : rightY; const x = left ? M : M + colW + 20;
-      T(a.titel, x, ay, { bold: true, size: 10, color: C.blue }); ay -= 13;
-      for (const l of wrap(a.text, F, 8.8, colW)) { T(l, x, ay, { size: 8.8 }); ay -= 12; }
-      ay -= 6; if (left) leftY = ay; else rightY = ay;
-    });
-    ay = Math.min(leftY, rightY) - 4;
+    topBar("KI-Analyse");
+    let ay = H - 82;
+    gradBox(M, ay - 58, W - 2 * M, 58, 12, fp ? fp.ampel : m.ampel);
+    T("KI-ANALYSE" + (fp ? "  ·  " + ZW_BERICHT[fp.kind].toUpperCase() : ""), M + 16, ay - 18, { bold: true, size: 8, color: C.white, op: 0.9 });
+    T(ai.headline || "KI-Analyse", M + 16, ay - 40, { bold: true, size: 16, color: C.white });
+    ay -= 74;
+    for (const l of wrap(ai.kurzfazit, F, 10, W - 2 * M)) { T(l, M, ay, { size: 10 }); ay -= 13.5; }
+    ay -= 6;
+    const colW = (W - 2 * M - 10) / 2;
+    const secs = ai.abschnitte || [];
+    for (let i = 0; i < secs.length; i += 2) {
+      const pair = secs.slice(i, i + 2);
+      const hts = pair.map((a) => 24 + wrap(a.text, F, 8.6, colW - 20).length * 11.5);
+      const hh = Math.max(...hts);
+      pair.forEach((a, k) => {
+        const x = M + k * (colW + 10);
+        RR(x, ay - hh, colW, hh, 9, C.zebra);
+        T(a.titel, x + 10, ay - 15, { bold: true, size: 9.5, color: C.navy });
+        wrap(a.text, F, 8.6, colW - 20).forEach((l, li) => T(l, x + 10, ay - 28 - li * 11.5, { size: 8.6 }));
+      });
+      ay -= hh + 8;
+    }
     const lists = [["Stärken", ai.staerken, C.green], ["Risiken", ai.risiken, C.red], ["Maßnahmen", ai.massnahmen, C.navy]];
-    const lw3 = (W - 2 * M - 24) / 3; const ly = ay; let minY = ay;
+    const lw3 = (W - 2 * M - 20) / 3;
+    const lh = Math.max(...lists.map(([, arr]) => 26 + (arr || []).reduce((s, it) => s + wrap(it, F, 8.4, lw3 - 30).length * 11 + 3, 0)));
     lists.forEach(([t, arr, col], i) => {
-      let yy = ly; const x = M + i * (lw3 + 12);
-      R(x, yy - 2, lw3, 3, col); yy -= 14; T(t, x, yy, { bold: true, size: 10, color: col }); yy -= 13;
-      for (const it of arr || []) { const ls = wrap(it, F, 8.5, lw3 - 10); T("•", x, yy, { size: 8.5, color: col, bold: true }); ls.forEach((l) => { T(l, x + 9, yy, { size: 8.5 }); yy -= 11; }); yy -= 3; }
-      minY = Math.min(minY, yy);
+      const x = M + i * (lw3 + 10);
+      RR(x, ay - lh, lw3, lh, 9, C.zebra); RR(x, ay - 3, lw3, 3, 1.5, col);
+      T(t, x + 10, ay - 17, { bold: true, size: 9.5, color: col });
+      let yy = ay - 31;
+      for (const it of arr || []) { T("•", x + 10, yy, { size: 9, color: col, bold: true }); wrap(it, F, 8.4, lw3 - 30).forEach((l) => { T(l, x + 20, yy, { size: 8.4 }); yy -= 11; }); yy -= 3; }
     });
-    if (ai.motivation) { const yy = Math.max(40, minY - 34); R(M, yy - 8, W - 2 * M, 26, C.light); T(ai.motivation, W / 2, yy + 1, { bold: true, size: 10, color: C.navy, align: "center" }); }
-    T("KI-gestützte Analyse (Mistral) auf Basis der Kennzahlen – ohne Gewähr.", M, 28, { size: 6.5, color: C.muted });
-    footer(3);
+    ay -= lh + 10;
+    if (ai.motivation && ay > 50) { RR(M, ay - 28, W - 2 * M, 28, 9, C.light); T(ai.motivation, W / 2, ay - 18, { bold: true, size: 9.5, color: C.navy, align: "center" }); }
+    T("KI-gestützte Analyse (Mistral) auf Basis der Kennzahlen – ohne Gewähr.", M, 26, { size: 6.5, color: C.muted });
+    footer();
   }
   return await doc.save();
 }
@@ -478,14 +676,18 @@ function isDue(interval, t) {
 }
 function b64(bytes) { let s = ""; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
-function mailHtml(ctx, ai, greeting, intro) {
+function mailHtml(ctx, ai, greeting, intro, fokus) {
   const m = ctx.model;
+  const fp = fokus && fokus !== "jahr" && m.periods ? m.periods[fokus] : null;
   const [, at] = AMPEL[m.ampel] || AMPEL.neutral;
   const col = { gruen: "#1E9E5A", gelb: "#E8A317", rot: "#D64545", neutral: "#009FE3" }[m.ampel] || "#009FE3";
   const tile = (l, v) => `<td style="padding:10px 12px;background:#EAF6FC;border-radius:8px"><div style="font-size:11px;color:#5D7284;font-weight:700;text-transform:uppercase">${l}</div><div style="font-size:20px;font-weight:800;color:#062A3F">${v}</div></td>`;
   return `<div style="font-family:'Segoe UI',Arial,sans-serif;color:#10202C;max-width:640px">
     <p>${esc(greeting)}</p><p>${esc(intro)}</p>
-    <div style="background:${col};color:#fff;border-radius:10px;padding:12px 16px;font-weight:800;font-size:16px;margin:12px 0">${esc(ai?.headline || at)} · ${m.vsSoll >= 0 ? fN(m.vsSoll, 1) + " Verträge vor dem Soll" : fN(-m.vsSoll, 1) + " Verträge hinter dem Soll"}</div>
+    ${fp ? (() => { const pc = { gruen: "#1E9E5A", gelb: "#E8A317", rot: "#D64545", neutral: "#009FE3" }[fp.ampel]; return `<div style="background:${pc};color:#fff;border-radius:10px;padding:12px 16px;margin:12px 0"><div style="font-size:12px;font-weight:700;opacity:.9;text-transform:uppercase">${ZW_BERICHT[fp.kind]} · ${esc(fp.label)}</div><div style="font-size:18px;font-weight:800">${esc((AMPEL[fp.ampel] || AMPEL.neutral)[1])}${fp.ist != null ? " · Ist " + fN(fp.ist) + " / Soll " + fN(fp.sollBis, 1) : ""}</div></div>
+    <table style="border-collapse:separate;border-spacing:6px;width:100%"><tr>${tile("Ziel " + ZW_FOKUS_LBL[fp.kind], fN(fp.ziel, 1))}${tile("Ist", fp.ist != null ? fN(fp.ist) : "–")}${tile("Noch offen", fN(fp.rest, 1))}${tile("pro Öffnungstag", fp.proTag != null ? fN(fp.proTag, 2) : "–")}</tr></table>
+    <p style="font-weight:700;color:#062A3F;margin:14px 0 0">Das Jahr ${m.jahr} im Blick:</p>`; })() : ""}
+    <div style="background:${col};color:#fff;border-radius:10px;padding:12px 16px;font-weight:800;font-size:16px;margin:12px 0">${esc(fp ? at : (ai?.headline || at))} · ${m.vsSoll >= 0 ? fN(m.vsSoll, 1) + " Verträge vor dem Soll" : fN(-m.vsSoll, 1) + " Verträge hinter dem Soll"}</div>
     <table style="border-collapse:separate;border-spacing:6px;width:100%"><tr>${tile("Ziel " + m.jahr, fN(m.ziel))}${tile("Ist", fN(m.ist))}${tile("Erreichung", fP(m.quote))}${tile("Hochrechnung", fN(m.hochrechnung))}</tr></table>
     <p style="margin-top:12px">Diesen Monat: Ziel <b>${fN(m.month.ziel, 1)}</b>, Ist <b>${fN(m.month.ist)}</b>. Bis Jahresende noch <b>${fN(m.rest, 1)}</b> Verträge – das sind <b>${fN(m.proTag, 2)}</b> pro Öffnungstag.</p>
     ${ai?.motivation ? `<p style="font-weight:700;color:#062A3F">${esc(ai.motivation)}</p>` : ""}
@@ -521,14 +723,15 @@ async function runScheduled(admin, body, secret) {
       const { data: ex } = await admin.from("fh_ziel_sends").select("id").eq("subscription_id", sub.id).eq("period_key", pk).maybeSingle();
       if (ex && !body.force) { out.push({ sub: sub.id, skipped: "bereits versendet" }); continue; }
       const ctx = await planContext(admin, plan);
+      const fokus = ZW_INTERVAL_FOKUS[sub.interval] || "jahr";
       let ai = plan.ai_report || null;
       if (sub.include_ai && apiKey) {
-        const r = await runAi(apiKey, aiStats(ctx.model, plan));
+        const r = await runAi(apiKey, aiStats(ctx.model, plan, fokus));
         if (r.report) { ai = r.report; await admin.from("fh_ziel_plans").update({ ai_report: ai, ai_at: new Date().toISOString() }).eq("id", plan.id); }
       }
       if (!sub.include_ai) ai = null;
-      const pdf = await buildPdf(ctx, plan, ai);
-      const filename = `Zielauswertung_${slug(ctx.name)}_${ctx.model.stichtag || t.iso}.pdf`;
+      const pdf = await buildPdf(ctx, plan, ai, fokus);
+      const filename = `${ZW_BERICHT[fokus].replace("bericht", "")}_Zielauswertung_${slug(ctx.name)}_${ctx.model.stichtag || t.iso}.pdf`;
       const path = `ziel/${sub.id}/${pk}.pdf`;
       await admin.storage.from("auswertung-berichte").upload(path, pdf, { contentType: "application/pdf", upsert: true });
       const recipients = [];
@@ -540,13 +743,14 @@ async function runScheduled(admin, body, secret) {
         if (email) recipients.push({ to: email, internal: true, name: emp || sub.created_by_name || "" });
       }
       for (const e of sub.recipient_emails || []) if (e && !recipients.some((r) => r.to.toLowerCase() === e.toLowerCase())) recipients.push({ to: e, internal: false });
-      const subject = `Zielauswertung ${ctx.model.jahr} – ${ctx.name} (Stand ${fD(ctx.model.stichtag)})`;
+      const fpS = ctx.model.periods && ctx.model.periods[fokus];
+      const subject = `${ZW_BERICHT[fokus]} Zielauswertung – ${ctx.name}${fpS && fokus !== "jahr" ? " – " + fpS.label : ""} (Stand ${fD(ctx.model.stichtag)})`;
       const b = b64(pdf);
       let ok = true; const sentTo = [];
       if (!body.skipRealSend) {
         for (const r of recipients) {
-          const html = r.internal ? mailHtml(ctx, ai, `Hallo ${r.name || ""},`, `hier die aktuelle Zielauswertung für ${ctx.name}${ctx.ort ? " (" + ctx.ort + ")" : ""}.`)
-            : mailHtml(ctx, ai, `Liebes Team von ${ctx.name},`, `anbei erhalten Sie Ihre aktuelle Wertgarantie-Zielauswertung ${ctx.model.jahr}.`);
+          const html = r.internal ? mailHtml(ctx, ai, `Hallo ${r.name || ""},`, `hier der aktuelle ${ZW_BERICHT[fokus]} der Zielauswertung für ${ctx.name}${ctx.ort ? " (" + ctx.ort + ")" : ""}.`, fokus)
+            : mailHtml(ctx, ai, `Liebes Team von ${ctx.name},`, `anbei erhalten Sie Ihren aktuellen ${ZW_BERICHT[fokus]} der Wertgarantie-Zielauswertung ${ctx.model.jahr}.`, fokus);
           const s = await sendMail(mailer, secret, r.to, subject, html, b, filename);
           ok = ok && s; if (s) sentTo.push(r.to);
         }
@@ -590,8 +794,9 @@ Deno.serve(async (req) => {
     const { data: plan } = await admin.from("fh_ziel_plans").select("*").eq("id", body.planId).maybeSingle();
     if (!plan) return json({ error: "Plan nicht gefunden" }, 404);
     const ctx = await planContext(admin, plan);
-    const pdf = await buildPdf(ctx, plan, body.withAi === false ? null : plan.ai_report);
-    return json({ pdfBase64: b64(pdf), filename: `Zielauswertung_${slug(ctx.name)}_${ctx.model.stichtag || ""}.pdf` });
+    const fokus = ZW_FOKUS_LBL[body.fokus] ? body.fokus : "jahr";
+    const pdf = await buildPdf(ctx, plan, body.withAi === false ? null : plan.ai_report, fokus);
+    return json({ pdfBase64: b64(pdf), filename: `${fokus !== "jahr" ? ZW_BERICHT[fokus].replace("bericht", "") + "_" : ""}Zielauswertung_${slug(ctx.name)}_${ctx.model.stichtag || ""}.pdf` });
   }
   return json({ error: "Unbekannte Aktion" }, 400);
 });
