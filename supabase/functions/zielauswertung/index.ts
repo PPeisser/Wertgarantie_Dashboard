@@ -363,11 +363,11 @@ async function planContext(admin, plan, fokus) {
   const scope = plan.scope || "fh";
   let rows = [];
   if (scope === "fh") {
-    const { data } = await admin.from("fh_contacts").select("fh_nr,name,akq_name,miete_name,ort,akq_gl,email,ansprechpartner,ansprechpartner_email,prod_monthly").eq("fh_nr", plan.fh_nr || plan.scope_key);
+    const { data } = await admin.from("fh_contacts").select("fh_nr,name,akq_name,miete_name,ort,akq_gl,email,ansprechpartner,ansprechpartner_email,prod_monthly,miete_monthly").eq("fh_nr", plan.fh_nr || plan.scope_key);
     rows = data && data.length ? data : [{ fh_nr: plan.fh_nr || plan.scope_key }];
   } else {
     const col = scope === "filialgruppe" ? "filialbetriebe" : "weitere_zuordnung";
-    const { data } = await admin.from("fh_contacts").select("fh_nr,name,akq_name,miete_name,ort,akq_gl,email,ansprechpartner,ansprechpartner_email,prod_monthly").eq(col, plan.scope_key).is("gesperrt_am", null);
+    const { data } = await admin.from("fh_contacts").select("fh_nr,name,akq_name,miete_name,ort,akq_gl,email,ansprechpartner,ansprechpartner_email,prod_monthly,miete_monthly").eq(col, plan.scope_key).is("gesperrt_am", null);
     rows = data || [];
   }
   const fhs = rows.map((c) => (st.latest.fh || {})[c.fh_nr] || null);
@@ -419,7 +419,17 @@ async function planContext(admin, plan, fokus) {
     });
     akp = zwAkpTable(model, akps, kinds, st.dailyFrom, fokus);
   }
-  return { name, ort, betreuer, idLabel, contact: rows[0] || null, members: rows.length, model, akp };
+  // Club.Weiss-Ziel (Nutzervorgabe 17.12.2026): Miete-Produktion, nur Monatswerte
+  let cw = null;
+  if (plan.cw_enabled && +plan.cw_ziel > 0) {
+    const cm = {};
+    rows.forEach((c) => { for (const [k, v] of Object.entries(c.miete_monthly || {})) cm[k] = (cm[k] || 0) + (+v || 0); });
+    const stt = data.stichtag, y = +plan.jahr;
+    let vjS = null;
+    if (stt && stt.slice(0, 4) >= String(y)) { const lim = (y - 1) + "-" + (stt.slice(0, 4) === String(y) ? stt.slice(5, 7) : "12"); vjS = 0; for (const [k, v] of Object.entries(cm)) if (k.slice(0, 4) === String(y - 1) && k <= lim) vjS += +v || 0; }
+    cw = { model: zwModel({ ...plan, ziel: +plan.cw_ziel }, { stichtag: stt, lj: null, vjSame: vjS, monthly: cm, daily: {}, dailyFrom: null }) };
+  }
+  return { name, ort, betreuer, idLabel, contact: rows[0] || null, members: rows.length, model, akp, cw };
 }
 
 // ---------- PDF ----------
@@ -452,7 +462,8 @@ async function buildPdf(ctx, plan, ai, fokus) {
   const m = ctx.model;
   const doc = await PDFDocument.create();
   const F = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
-  let p = null, pageNo = 0;
+  let p = null, pageNo = ctx.pageOffset || 0;
+  const isCw = ctx.art === "cw";
   const T = (t, x, y, o = {}) => {
     const f = o.bold ? B : F, s = o.size || 10, txt = safe(t);
     let xx = x; if (o.align === "right") xx = x - f.widthOfTextAtSize(txt, s); else if (o.align === "center") xx = x - f.widthOfTextAtSize(txt, s) / 2;
@@ -499,12 +510,12 @@ async function buildPdf(ctx, plan, ai, fokus) {
     // dunkelblauer Kopf wie im bisherigen PDF
     p = doc.addPage([W, H]);
     R(0, H - 64, W, 64, C.navy); R(0, H - 67, W, 3, C.blue);
-    T("ZIELAUSWERTUNG " + m.jahr + "  ·  " + sub.toUpperCase(), M, H - 24, { bold: true, size: 8.5, color: C.blue });
+    T((isCw ? "CLUB.WEISS-ZIEL " : "ZIELAUSWERTUNG ") + m.jahr + "  ·  " + sub.toUpperCase(), M, H - 24, { bold: true, size: 8.5, color: C.blue });
     T(ctx.name, M, H - 46, { bold: true, size: 19, color: C.white });
     T(ctx.idLabel || ("FH " + plan.fh_nr), W - M, H - 24, { size: 9, color: C.white, align: "right" });
     T("Stand " + fD(m.stichtag) + (ctx.betreuer ? "  ·  Betreuer: " + ctx.betreuer : ""), W - M, H - 44, { size: 10, color: C.white, align: "right" });
   };
-  const footer = () => { pageNo++; T("Wertgarantie Performance Dashboard · Zielauswertung", M, 14, { size: 7, color: C.muted }); T("Seite " + pageNo, W - M, 14, { size: 7, color: C.muted, align: "right" }); };
+  const footer = () => { pageNo++; T(isCw ? "Club.Weiss-Ziel · Ist = Miete-Produktion laut Club.Weiss-Report (nur Monatswerte) · Öffnungstage, Betriebsurlaub und Gewichtung wie beim Wertgarantie-Ziel" : "Wertgarantie Performance Dashboard · Zielauswertung", M, 14, { size: 7, color: C.muted }); T("Seite " + pageNo, W - M, 14, { size: 7, color: C.muted, align: "right" }); };
   // Kopf-Karte im Dashboard-Look
   const hero = (y, amp, q, s, kicker, title, sub, rightLbl, rightVal, rightSub) => {
     const h = 86;
@@ -580,9 +591,11 @@ async function buildPdf(ctx, plan, ai, fokus) {
       ["Noch offen", fN(fp.rest, 1), "bis Ende " + lbl],
       ["Vorjahr " + lbl, fp.vj != null ? fN(fp.vj) : "–", fp.vj != null ? "ganzer Zeitraum " + (m.jahr - 1) : "keine Tageswerte im Vorjahr"],
     ]);
-    const items = fp.items || [];
+    // Club.Weiss: keine Wochenwerte -> Monate im Quartal statt Wochen im Monat
+    const cwQ = isCw && fp.kind === "monat" && m.periods.quartal;
+    const items = (cwQ ? m.periods.quartal.items : fp.items) || [];
     const bh = Math.max(200, y - 104), lw = 470;
-    const aufLbl = fp.kind === "tag" ? "Die letzten 7 Tage" : fp.kind === "woche" ? "Tage der Woche" : fp.kind === "monat" ? "Wochen im Monat" : "Monate im Quartal";
+    const aufLbl = cwQ ? "Monate im Quartal" : fp.kind === "tag" ? "Die letzten 7 Tage" : fp.kind === "woche" ? "Tage der Woche" : fp.kind === "monat" ? "Wochen im Monat" : "Monate im Quartal";
     box(M, y, lw, bh, aufLbl + " – Ziel und Ist");
     barChart(M, y, lw, bh, items, [{ v: (it) => it.ziel, c: () => C.grey }, { v: (it) => it.ist, c: (it) => ampC(it.ampel), lbl: true }],
       [[C.grey, "Ziel"], [C.green, "vor Plan"], [C.amber, "im Plan"], [C.red, "hinter Plan"]]);
@@ -619,7 +632,7 @@ async function buildPdf(ctx, plan, ai, fokus) {
   const ac = ampC(m.ampel);
   const ja = m.sollBis > 0 ? m.ist / m.sollBis : null;
   const dvJ = m.vsSoll;
-  let y = hero(H - 168, m.ampel, m.quote, m.anteil, ampLbl(m.ampel) + "  ·  Stand " + fD(m.stichtag), (!fp && ai?.headline) || ("Jahresziel " + m.jahr + ": " + fN(m.ziel) + " Verträge"),
+  let y = hero(H - 168, m.ampel, m.quote, m.anteil, ampLbl(m.ampel) + "  ·  Stand " + fD(m.stichtag), (!fp && ai?.headline) || ((isCw ? "Club.Weiss-Jahresziel " : "Jahresziel ") + m.jahr + ": " + fN(m.ziel) + " Verträge"),
     m.stichtag ? `${dvJ >= 0 ? fN(dvJ, 1) + " Verträge vor" : fN(-dvJ, 1) + " Verträge hinter"} dem Soll  ·  Hochrechnung ${fN(m.hochrechnung)} von ${fN(m.ziel)}` : "Das Jahr hat noch nicht begonnen.",
     "nötig pro Öffnungstag", fN(m.proTag, 2), `noch ${fN(m.rest, 1)} Verträge · ${fN(m.restW, 1)} Tage`);
   y = kpiRow(y, [
@@ -633,6 +646,7 @@ async function buildPdf(ctx, plan, ai, fokus) {
   const mo = m.month, wk = m.week;
   y = steps(y, [
     { l: "Nächster Öffnungstag", v: m.next ? fD(m.next.d) + " · " + ZW_DAY_NAMES[zwParse(m.next.d).getUTCDay()] : "–", s: m.next ? `Tagesziel ${fN(m.next.ziel, 1)}${m.next.aufholen != null ? " · mit Aufholen " + fN(m.next.aufholen, 1) : ""}` : "" },
+    isCw && m.periods.quartal ? (() => { const q = m.periods.quartal; return { l: "Dieses Quartal · " + q.label, v: fN(q.ist) + " / " + fN(q.ziel, 1), s: fD(q.von) + " – " + fD(q.bis), bar: q.ziel > 0 ? (q.ist || 0) / q.ziel : 0, barC: ampC(q.ampel) }; })() :
     { l: "Diese Woche · KW " + wk.kw, v: (wk.ist != null ? fN(wk.ist) : "–") + " / " + fN(wk.ziel, 1), s: fD(wk.von) + " – " + fD(wk.bis), bar: wk.ziel > 0 ? (wk.ist || 0) / wk.ziel : 0, barC: ampC(zwAmpel(wk.ist, wk.sollBis)) },
     { l: "Dieser Monat · " + mo.monatName, v: fN(mo.ist) + " / " + fN(mo.ziel, 1), s: mo.ist != null && mo.ist >= mo.ziel ? "Monatsziel erreicht!" : "noch " + fN(Math.max(0, mo.ziel - (mo.ist || 0)), 1) + " bis zum Monatsziel", bar: mo.ziel > 0 ? (mo.ist || 0) / mo.ziel : 0, barC: ampC(zwAmpel(mo.ist, mo.sollBis)) },
     { l: "Bis Jahresende", v: "noch " + fN(m.rest, 1) + " Verträge", s: fN(m.proTag, 2) + " pro Öffnungstag · " + fN(m.restW, 1) + " Öffnungstage", bar: m.ziel > 0 ? m.ist / m.ziel : 0, barC: rgb(127 / 255, 211 / 255, 245 / 255), dark: true },
@@ -802,6 +816,20 @@ async function buildPdf(ctx, plan, ai, fokus) {
   }
   return await doc.save();
 }
+// Club.Weiss hat nur Monatswerte - Tag/Woche werden zum Monat
+const cwFokus = (f) => (f === "tag" || f === "woche" ? "monat" : f || "jahr");
+async function buildCwPdf(ctx, plan, fokus, pageOffset) {
+  return await buildPdf({ ...ctx, model: ctx.cw.model, akp: null, art: "cw", pageOffset: pageOffset || 0 }, { ...plan, ziel: +plan.cw_ziel }, null, cwFokus(fokus));
+}
+// Versand: Wertgarantie-Ziel, danach (falls angelegt) Club.Weiss-Ziel in einem PDF
+async function buildFullPdf(ctx, plan, ai, fokus) {
+  const main = await buildPdf(ctx, plan, ai, fokus);
+  if (!ctx.cw) return main;
+  const doc = await PDFDocument.load(main);
+  const cwDoc = await PDFDocument.load(await buildCwPdf(ctx, plan, fokus, doc.getPageCount()));
+  (await doc.copyPages(cwDoc, cwDoc.getPageIndices())).forEach((pg) => doc.addPage(pg));
+  return await doc.save();
+}
 
 // ---------- Versand ----------
 function viennaToday() {
@@ -837,6 +865,7 @@ function mailHtml(ctx, ai, greeting, intro, fokus) {
     <p style="font-weight:700;color:#062A3F;margin:14px 0 0">Das Jahr ${m.jahr} im Blick:</p>`; })() : ""}
     <div style="background:${col};color:#fff;border-radius:10px;padding:12px 16px;font-weight:800;font-size:16px;margin:12px 0">${esc(fp ? at : (ai?.headline || at))} · ${m.vsSoll >= 0 ? fN(m.vsSoll, 1) + " Verträge vor dem Soll" : fN(-m.vsSoll, 1) + " Verträge hinter dem Soll"}</div>
     <table style="border-collapse:separate;border-spacing:6px;width:100%"><tr>${tile("Ziel " + m.jahr, fN(m.ziel))}${tile("Ist", fN(m.ist))}${tile("Erreichung", fP(m.quote))}${tile("Hochrechnung", fN(m.hochrechnung))}</tr></table>
+    ${ctx.cw ? (() => { const c = ctx.cw.model, cc = { gruen: "#1E9E5A", gelb: "#E8A317", rot: "#D64545", neutral: "#009FE3" }[c.ampel]; return `<div style="border-left:5px solid ${cc};background:#FFF6CC;border-radius:8px;padding:10px 14px;margin:12px 0"><div style="font-size:12px;font-weight:800;color:#5D7284;text-transform:uppercase">Club.Weiss-Ziel ${c.jahr}</div><div style="font-size:15px;font-weight:800;color:#062A3F">Ist ${fN(c.ist)} von ${fN(c.ziel)} · Soll bis Stichtag ${fN(c.sollBis, 1)} · <span style="color:${cc}">${esc((AMPEL[c.ampel] || AMPEL.neutral)[1])}</span></div></div>`; })() : ""}
     <p style="margin-top:12px">Diesen Monat: Ziel <b>${fN(m.month.ziel, 1)}</b>, Ist <b>${fN(m.month.ist)}</b>. Bis Jahresende noch <b>${fN(m.rest, 1)}</b> Verträge – das sind <b>${fN(m.proTag, 2)}</b> pro Öffnungstag.</p>
     ${ai?.motivation ? `<p style="font-weight:700;color:#062A3F">${esc(ai.motivation)}</p>` : ""}
     <p>Die vollständige Auswertung mit Diagrammen finden Sie im angehängten PDF.</p>
@@ -878,7 +907,7 @@ async function runScheduled(admin, body, secret) {
         if (r.report) { ai = r.report; await admin.from("fh_ziel_plans").update({ ai_report: ai, ai_at: new Date().toISOString() }).eq("id", plan.id); }
       }
       if (!sub.include_ai) ai = null;
-      const pdf = await buildPdf(ctx, plan, ai, fokus);
+      const pdf = await buildFullPdf(ctx, plan, ai, fokus);
       const filename = `${ZW_BERICHT[fokus].replace("bericht", "")}_Zielauswertung_${slug(ctx.name)}_${ctx.model.stichtag || t.iso}.pdf`;
       const path = `ziel/${sub.id}/${pk}.pdf`;
       await admin.storage.from("auswertung-berichte").upload(path, pdf, { contentType: "application/pdf", upsert: true });
@@ -904,7 +933,7 @@ async function runScheduled(admin, body, secret) {
         }
       }
       await admin.from("fh_ziel_sends").upsert({ subscription_id: sub.id, period_key: pk, storage_path: path, recipients: sentTo, ok, sent_at: new Date().toISOString() }, { onConflict: "subscription_id,period_key" });
-      out.push({ sub: sub.id, scope: plan.scope || "fh", key: plan.scope_key || plan.fh_nr, members: ctx.members, pk, recipients: recipients.map((r) => r.to), ok, skipRealSend: !!body.skipRealSend });
+      out.push({ sub: sub.id, scope: plan.scope || "fh", key: plan.scope_key || plan.fh_nr, members: ctx.members, akp: ctx.akp ? ctx.akp.rows.length : 0, cw: ctx.cw ? { ziel: ctx.cw.model.ziel, ist: ctx.cw.model.ist, ampel: ctx.cw.model.ampel } : null, pk, recipients: recipients.map((r) => r.to), ok, skipRealSend: !!body.skipRealSend });
     } catch (e) { out.push({ sub: sub.id, error: String(e) }); }
   }
   return { ok: true, subscriptions: (subs || []).length, results: out };
@@ -943,8 +972,10 @@ Deno.serve(async (req) => {
     if (!plan) return json({ error: "Plan nicht gefunden" }, 404);
     const fokus = ZW_FOKUS_LBL[body.fokus] ? body.fokus : "jahr";
     const ctx = await planContext(admin, plan, fokus);
-    const pdf = await buildPdf(ctx, plan, body.withAi === false ? null : plan.ai_report, fokus);
-    return json({ pdfBase64: b64(pdf), filename: `${fokus !== "jahr" ? ZW_BERICHT[fokus].replace("bericht", "") + "_" : ""}Zielauswertung_${slug(ctx.name)}_${ctx.model.stichtag || ""}.pdf` });
+    const asCw = body.art === "cw" && ctx.cw;
+    const fk = asCw ? cwFokus(fokus) : fokus;
+    const pdf = asCw ? await buildCwPdf(ctx, plan, fokus, 0) : await buildPdf(ctx, plan, body.withAi === false ? null : plan.ai_report, fokus);
+    return json({ pdfBase64: b64(pdf), filename: `${fk !== "jahr" ? ZW_BERICHT[fk].replace("bericht", "") + "_" : ""}${asCw ? "ClubWeiss_" : ""}Zielauswertung_${slug(ctx.name)}_${ctx.model.stichtag || ""}.pdf` });
   }
   return json({ error: "Unbekannte Aktion" }, 400);
 });

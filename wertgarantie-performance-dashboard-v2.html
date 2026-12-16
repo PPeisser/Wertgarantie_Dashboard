@@ -18218,7 +18218,24 @@ function zwDataFor(p){
   });
   return {stichtag:s.vortag||null, lj:allIn?lj:null, vjSame:allIn?vj:null, monthly, daily, dailyFrom:zwDailyFrom()};
 }
-function zwModelFor(plan){ return zwModel(plan,zwDataFor(plan)); }
+// Club.Weiss-Ziel (Nutzervorgabe 17.12.2026): eigenes Jahresziel für die
+// Miete-Produktion (fh_contacts.miete_monthly), gleiche Öffnungstage,
+// Betriebsurlaub und Gewichtung wie das Wertgarantie-Ziel. Nur Monatswerte
+// vorhanden - Tag/Woche haben daher kein Ist.
+function zwCwDataFor(p){
+  const s=state.latest||{}, monthly={};
+  zwMembers(p).forEach(nr=>{ const mm=fhMieteIndex&&fhMieteIndex[nr]&&fhMieteIndex[nr].monthly; for(const [k,v] of Object.entries(mm||{})) monthly[k]=(monthly[k]||0)+(+v||0); });
+  const st=s.vortag||null, y=+p.jahr; let vjSame=null;
+  if(st&&st.slice(0,4)>=String(y)){ const lim=(y-1)+"-"+(st.slice(0,4)===String(y)?st.slice(5,7):"12"); vjSame=0; for(const [k,v] of Object.entries(monthly)) if(k.slice(0,4)===String(y-1)&&k<=lim) vjSame+=+v||0; }
+  return {stichtag:st, lj:null, vjSame, monthly, daily:{}, dailyFrom:null};
+}
+function zwCwPlan(p){ return {...p,ziel:+p.cw_ziel||0}; }
+function zwHasCw(p){ return !!(p&&p.cw_enabled&&+p.cw_ziel>0); }
+let zwArt="wg";
+function zwArtOf(p){ return zwArt==="cw"&&zwHasCw(p)?"cw":"wg"; }
+// Tag/Woche gibt es bei Club.Weiss nicht (keine Tageswerte) -> Monat
+function zwFokusFor(art){ return art==="cw"&&(zwFokus==="tag"||zwFokus==="woche")?"monat":zwFokus; }
+function zwModelFor(plan,art){ return art==="cw"?zwModel(zwCwPlan(plan),zwCwDataFor(plan)):zwModel(plan,zwDataFor(plan)); }
 // AKP der Händler eines Plans (Tageseinspielung + AKP-Kontaktdatenbank)
 function zwAkpsFor(p){
   const nrs=new Set(zwMembers(p)), grp=zwScope(p)!=="fh", byNr={};
@@ -18318,9 +18335,10 @@ function zwRenderList(){
           <div style="margin-top:6px;font-size:12.5px"><b>${zwF(r.m.ist)}</b> / ${zwF(r.m.ziel)} Verträge</div>
           <div style="margin-top:5px;display:flex;gap:5px;flex-wrap:wrap;align-items:center"><span class="zw-pill ${r.m.ampel}">${ZW_AMPEL_TXT[r.m.ampel]}</span>
             <span style="font-size:11px;color:var(--muted)">HR ${zwF(r.m.hochrechnung)}</span>${zwSubsCount[r.p.id]?`<span title="automatischer Versand aktiv" style="font-size:12px">📨</span>`:""}</div>
+          ${zwHasCw(r.p)?(()=>{ const cm=zwModelFor(r.p,"cw"); return `<div style="margin-top:5px;font-size:11.5px;display:flex;gap:5px;align-items:center;flex-wrap:wrap">🏠 Club.Weiss <b>${zwF(cm.ist)}</b> / ${zwF(cm.ziel)} <span class="zw-pill ${cm.ampel}" style="font-size:10px;padding:1px 7px">${ZW_AMPEL_KURZ[cm.ampel]}</span></div>`; })():""}
         </div></div>`).join("")}</div>`
       :`<div class="empty-note">Noch keine Zielauswertung${emp?" für "+escapeHtml(emp):""} in ${y}. Mit „+ Neue Zielauswertung“ legst du die erste an.</div>`;
-    $("zwListBody").querySelectorAll(".zw-card").forEach(c=>c.onclick=()=>zwOpenPlan(zwPlans.find(p=>p.id===c.dataset.id),"analyse"));
+    $("zwListBody").querySelectorAll(".zw-card").forEach(c=>c.onclick=()=>{ zwArt="wg"; zwOpenPlan(zwPlans.find(p=>p.id===c.dataset.id),"analyse"); });
   };
   $("zwFltQ").oninput=draw; $("zwFltEmp").onchange=draw; $("zwFltYear").onchange=draw;
   $("zwNewBtn").onclick=()=>zwOpenPlan(null,"setup");
@@ -18459,19 +18477,23 @@ function zwHeatmap(m){
 /* ---- Auswertung ---- */
 function zwRenderAnalyse(){
   if(!zwCur||!zwCur.id){ zwSwitchTab("setup"); return; }
-  const m=zwModelFor(zwCur), col=ZW_AMPEL_COL[m.ampel], ai=zwCur.ai_report;
+  const art=zwArtOf(zwCur), fk=zwFokusFor(art), isCw=art==="cw";
+  const m=zwModelFor(zwCur,art), col=ZW_AMPEL_COL[m.ampel], ai=isCw?null:zwCur.ai_report;
   const st=m.stichtag;
-  const head=ai&&ai.headline&&zwFokus==="jahr"?ai.headline:(m.ampel==="gruen"?"Vor dem Plan – weiter so! 💪":m.ampel==="gelb"?"Punktgenau im Plan – dranbleiben 🚀":m.ampel==="rot"?"Hinter dem Plan – jeder Vertrag zählt 🎯":"Ziel steht – los geht's 🏁");
+  const head=ai&&ai.headline&&fk==="jahr"?ai.headline:(m.ampel==="gruen"?"Vor dem Plan – weiter so! 💪":m.ampel==="gelb"?"Punktgenau im Plan – dranbleiben 🚀":m.ampel==="rot"?"Hinter dem Plan – jeder Vertrag zählt 🎯":"Ziel steht – los geht's 🏁");
   const bar=(v,z,c)=>`<div class="zw-bar"><i style="width:${Math.max(0,Math.min(100,z>0?v/z*100:0))}%;background:${c}"></i></div>`;
   const mo=m.month, wk=m.week;
-  const fp=zwFokus!=="jahr"&&m.periods?m.periods[zwFokus]:null;
+  const fp=fk!=="jahr"&&m.periods?m.periods[fk]:null;
   $("zwPane").innerHTML=`
-    <div class="zw-tabs" style="margin:0 0 12px;align-items:center"><span style="font-size:12px;font-weight:800;color:var(--muted);margin-right:4px">FOKUS</span>${["tag","woche","monat","quartal","jahr"].map(k=>`<button class="zw-tab zw-fok${k===zwFokus?" on":""}" data-f="${k}" style="padding:5px 12px;font-size:12px">${ZW_FOKUS_LBL[k]}</button>`).join("")}
+    ${zwHasCw(zwCur)?`<div class="zw-tabs" style="margin:0 0 10px;align-items:center"><span style="font-size:12px;font-weight:800;color:var(--muted);margin-right:4px">ZIEL</span>
+      <button class="zw-tab zw-art${!isCw?" on":""}" data-a="wg" style="padding:6px 14px;font-size:12.5px">📊 Wertgarantie-Produktion</button>
+      <button class="zw-tab zw-art${isCw?" on":""}" data-a="cw" style="padding:6px 14px;font-size:12.5px">🏠 Club.Weiss (Miete)</button></div>`:""}
+    <div class="zw-tabs" style="margin:0 0 12px;align-items:center"><span style="font-size:12px;font-weight:800;color:var(--muted);margin-right:4px">FOKUS</span>${["tag","woche","monat","quartal","jahr"].map(k=>`<button class="zw-tab zw-fok${k===fk?" on":""}" data-f="${k}" style="padding:5px 12px;font-size:12px${isCw&&(k==="tag"||k==="woche")?';opacity:.4':""}"${isCw&&(k==="tag"||k==="woche")?' disabled title="Club.Weiss hat nur Monatswerte"':""}>${ZW_FOKUS_LBL[k]}</button>`).join("")}
       <span style="font-size:11.5px;color:var(--muted)">· gilt auch für PDF und KI-Analyse</span></div>
-    ${fp?zwFokusHtml(m,fp)+`<h3 style="margin:18px 0 10px;color:var(--wg-navy);font-size:16px">Das Jahr ${m.jahr} im Blick</h3>`:""}
+    ${fp?zwFokusHtml(m,isCw&&fp.kind==="monat"&&m.periods.quartal?{...fp,items:m.periods.quartal.items,_auf:"Monate im Quartal"}:fp)+`<h3 style="margin:18px 0 10px;color:var(--wg-navy);font-size:16px">Das Jahr ${m.jahr} im Blick</h3>`:""}
     <div class="zw-hero ${m.ampel}">
       ${zwRingSvg(m.quote,m.anteil,col,128,true)}
-      <div><div style="font-size:11px;font-weight:800;letter-spacing:.5px;opacity:.85;text-transform:uppercase">${ZW_AMPEL_TXT[m.ampel]} · Stand ${fmtDate(st)}</div>
+      <div><div style="font-size:11px;font-weight:800;letter-spacing:.5px;opacity:.85;text-transform:uppercase">${isCw?"🏠 Club.Weiss-Ziel · ":""}${ZW_AMPEL_TXT[m.ampel]} · Stand ${fmtDate(st)}</div>
         <h2>${escapeHtml(head)}</h2>
         <div style="margin-top:6px;font-size:14px;opacity:.95">${st?(m.vsSoll>=0?`<b>${zwF(m.vsSoll,1)}</b> Verträge <b>vor</b> dem Soll`:`<b>${zwF(-m.vsSoll,1)}</b> Verträge <b>hinter</b> dem Soll`)+` · Hochrechnung <b>${zwF(m.hochrechnung)}</b> von ${zwF(m.ziel)}`:"Das Jahr hat noch nicht begonnen."}</div></div>
       <div style="text-align:right"><div style="font-size:11px;font-weight:800;opacity:.85;text-transform:uppercase">nötig pro Öffnungstag</div><div class="big">${zwF(m.proTag,2)}</div><div style="font-size:12px;opacity:.9">noch ${zwF(m.rest,1)} Verträge · ${zwF(m.restW,1)} Tage</div></div>
@@ -18486,7 +18508,8 @@ function zwRenderAnalyse(){
     </div>
     <div class="zw-steps">
       <div class="zw-step"><div class="l">Nächster Öffnungstag</div><div class="v">${m.next?fmtDate(m.next.d)+" · "+ZW_DAY_NAMES[zwParse(m.next.d).getUTCDay()]:"–"}</div><div class="s">Tagesziel <b>${zwF(m.next&&m.next.ziel,1)}</b>${m.next&&m.next.aufholen!=null?` · mit Aufholen <b>${zwF(m.next.aufholen,1)}</b>`:""}</div></div>
-      <div class="zw-step"><div class="l">Diese Woche · KW ${wk.kw}</div><div class="v">${wk.ist!=null?zwF(wk.ist):"–"} / ${zwF(wk.ziel,1)}</div><div class="s">${fmtDate(wk.von)} – ${fmtDate(wk.bis)}</div>${bar(wk.ist||0,wk.ziel,zwAc(zwAmpel(wk.ist,wk.sollBis)))}</div>
+      ${isCw&&m.periods.quartal?(()=>{ const q=m.periods.quartal; return `<div class="zw-step"><div class="l">Dieses Quartal · ${escapeHtml(q.label)}</div><div class="v">${zwF(q.ist)} / ${zwF(q.ziel,1)}</div><div class="s">${fmtDate(q.von)} – ${fmtDate(q.bis)}</div>${bar(q.ist||0,q.ziel,zwAc(q.ampel))}</div>`; })()
+      :`<div class="zw-step"><div class="l">Diese Woche · KW ${wk.kw}</div><div class="v">${wk.ist!=null?zwF(wk.ist):"–"} / ${zwF(wk.ziel,1)}</div><div class="s">${fmtDate(wk.von)} – ${fmtDate(wk.bis)}</div>${bar(wk.ist||0,wk.ziel,zwAc(zwAmpel(wk.ist,wk.sollBis)))}</div>`}
       <div class="zw-step"><div class="l">Dieser Monat · ${escapeHtml(mo.monatName)}</div><div class="v">${zwF(mo.ist)} / ${zwF(mo.ziel,1)}</div><div class="s">${mo.ist!=null&&mo.ist>=mo.ziel?"Monatsziel erreicht 🎉":"noch "+zwF(Math.max(0,mo.ziel-(mo.ist||0)),1)+" bis zum Monatsziel"}</div>${bar(mo.ist||0,mo.ziel,zwAc(zwAmpel(mo.ist,mo.sollBis)))}</div>
       <div class="zw-step dark"><div class="l">Bis Jahresende</div><div class="v">noch ${zwF(m.rest,1)} Verträge</div><div class="s">${zwF(m.proTag,2)} pro Öffnungstag · ${zwF(m.restW,1)} Öffnungstage</div>${bar(m.ist,m.ziel,"#7FD3F5")}</div>
     </div>
@@ -18497,9 +18520,10 @@ function zwRenderAnalyse(){
       <div class="zw-box"><h4>Jahreskalender – Tagesziele</h4><div style="overflow-x:auto">${zwHeatmap(m)}</div></div>
     </div>
     <div class="zw-box" style="margin-top:14px;overflow-x:auto"><h4>Monatstabelle</h4>${zwMonthTable(m)}</div>
-    ${zwAkpHtml(zwCur,m)}
-    <div class="zw-box" style="margin-top:14px" id="zwAiBox">${zwAiHtml(ai)}</div>`;
-  document.querySelectorAll("#zwPane .zw-fok").forEach(b=>b.onclick=()=>{ zwFokus=b.dataset.f; zwRenderAnalyse(); });
+    ${isCw?`<div class="empty-note" style="margin-top:14px">🏠 Club.Weiss-Ziel: Ist = Miete-Produktion laut Club.Weiss-Report (Monatswerte). Öffnungstage, Betriebsurlaub und Gewichtung wie beim Wertgarantie-Ziel. AKP und KI-Analyse beziehen sich auf die Wertgarantie-Produktion.</div>`
+      :zwAkpHtml(zwCur,m)+`<div class="zw-box" style="margin-top:14px" id="zwAiBox">${zwAiHtml(ai)}</div>`}`;
+  document.querySelectorAll("#zwPane .zw-fok").forEach(b=>b.onclick=()=>{ if(b.disabled) return; zwFokus=b.dataset.f; zwRenderAnalyse(); });
+  document.querySelectorAll("#zwPane .zw-art").forEach(b=>b.onclick=()=>{ zwArt=b.dataset.a; zwRenderAnalyse(); });
   document.querySelectorAll("#zwPane .zw-akp").forEach(a=>a.onclick=(e)=>{
     e.preventDefault();
     // AKP-PopUp (z 65) liegt sonst hinter der Zielauswertung (z 69)
@@ -18525,7 +18549,7 @@ function zwItemsChart(items){
 }
 function zwFokusHtml(m,fp){
   const lbl=ZW_FOKUS_LBL[fp.kind], dv=fp.ist!=null?fp.ist-fp.sollBis:null, c=zwAc(fp.ampel);
-  const auf=fp.kind==="tag"?"Die letzten 7 Tage":fp.kind==="woche"?"Tage der Woche":fp.kind==="monat"?"Wochen im Monat":"Monate im Quartal";
+  const auf=fp._auf||(fp.kind==="tag"?"Die letzten 7 Tage":fp.kind==="woche"?"Tage der Woche":fp.kind==="monat"?"Wochen im Monat":"Monate im Quartal");
   return `<div class="zw-hero ${fp.ampel}">
       ${zwRingSvg(fp.quote,fp.ziel>0?fp.sollBis/fp.ziel:0,c,128,true)}
       <div><div style="font-size:11px;font-weight:800;letter-spacing:.5px;opacity:.85;text-transform:uppercase">${ZW_AMPEL_TXT[fp.ampel]} · ${ZW_BERICHT[fp.kind]}</div>
@@ -18601,10 +18625,11 @@ async function zwCall(body){
 async function zwRunAi(){
   if(zwBusy||!zwCur||!zwCur.id) return;
   zwBusy=true; const b=$("zwAiBtn"); b.disabled=true; b.textContent="🤖 KI analysiert …";
-  if(zwTab!=="analyse") zwSwitchTab("analyse");
+  zwArt="wg";
+  if(zwTab!=="analyse") zwSwitchTab("analyse"); else zwRenderAnalyse();
   $("zwAiBox").innerHTML=`<h4>🤖 KI-Analyse</h4><div class="empty-note">Die KI wertet die Kennzahlen aus (ca. 20–60 Sekunden) …</div>`;
   try{
-    const r=await zwCall({action:"ai",stats:zwAiStats(zwModelFor(zwCur),zwCur,zwFokus)});
+    const r=await zwCall({action:"ai",stats:zwAiStats(zwModelFor(zwCur,"wg"),zwCur,zwFokus)});
     zwCur.ai_report=r.report; zwCur.ai_at=new Date().toISOString();
     await sb.from("fh_ziel_plans").update({ai_report:r.report,ai_at:zwCur.ai_at}).eq("id",zwCur.id);
     const p=zwPlans.find(x=>x.id===zwCur.id); if(p){ p.ai_report=r.report; p.ai_at=zwCur.ai_at; }
@@ -18621,7 +18646,8 @@ async function zwExportPdf(){
   zwBusy=true;
   try{
     toast("PDF wird erstellt …");
-    const r=await zwCall({action:"serverPdf",planId:zwCur.id,fokus:zwFokus});
+    const art=zwArtOf(zwCur);
+    const r=await zwCall({action:"serverPdf",planId:zwCur.id,fokus:zwFokusFor(art),art});
     const bin=atob(r.pdfBase64), bytes=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
     const blob=new Blob([bytes],{type:"application/pdf"});
     const shim={output:(t)=>t==="blob"?blob:t==="bloburl"?URL.createObjectURL(blob):"data:application/pdf;base64,"+r.pdfBase64,
@@ -18635,7 +18661,8 @@ async function zwExportExcel(){
   zwBusy=true;
   try{
     const ExcelJS=await loadExcelJs();
-    const m=zwModelFor(zwCur), no={name:zwPlanName(zwCur)};
+    const art=zwArtOf(zwCur), isCw=art==="cw", cwT=isCw?"Club.Weiss-":"";
+    const m=zwModelFor(zwCur,art), no={name:zwPlanName(zwCur)};
     const wb=new ExcelJS.Workbook(); wb.creator="Wertgarantie Performance Dashboard";
     const NAVY="FF062A3F",BLUE="FF009FE3",LIGHT="FFEAF6FC";
     const head=(ws,cols,title)=>{
@@ -18645,26 +18672,26 @@ async function zwExportExcel(){
       ws.views=[{state:"frozen",ySplit:4}];
     };
     const s1=wb.addWorksheet("Übersicht");
-    head(s1,[["Kennzahl",34],["Wert",18],["Hinweis",50]],"Zielauswertung "+m.jahr);
+    head(s1,[["Kennzahl",34],["Wert",18],["Hinweis",50]],cwT+"Zielauswertung "+m.jahr);
     [["Jahresziel",m.ziel,"Verträge"],["Ist bis Stichtag",m.ist,""],["Soll bis Stichtag",+m.sollBis.toFixed(1),zwP(m.anteil)+" des Ziels"],["Abweichung zum Soll",+m.vsSoll.toFixed(1),ZW_AMPEL_TXT[m.ampel]],
      ["Zielerreichung",m.quote,"vom Jahresziel"],["Hochrechnung Jahresende",m.hochrechnung!=null?Math.round(m.hochrechnung):null,"Ist ÷ Soll-Anteil"],["Restziel",+m.rest.toFixed(1),""],
      ["Nötig pro Öffnungstag",m.proTag!=null?+m.proTag.toFixed(2):null,zwF(m.restW,1)+" verbleibende Öffnungstage (gewichtet)"],["Vorjahr gleicher Zeitraum",m.vjSame,m.vjDelta!=null?zwP(m.vjDelta)+" Veränderung":""],
      ["Vorjahr gesamt",m.vjTotal,""],["Vorvorjahr gesamt",m.vvjTotal,""],["Öffnungstage gesamt",m.openDays,"gewichtet "+zwF(m.weightedDays,1)],["Betriebsurlaub (Tage)",m.urlaubTage,""],
      ["Gewichtung",m.saison?"WG-Saison 71/29":"gleichmäßig",""]].forEach((r,i)=>{ const row=s1.getRow(5+i); row.values=r; if(r[0]==="Zielerreichung") row.getCell(2).numFmt="0.0%"; if(i%2) row.eachCell(c=>c.fill={type:"pattern",pattern:"solid",fgColor:{argb:LIGHT}}); });
     const s2=wb.addWorksheet("Monate");
-    head(s2,[["Monat",10],["Öffnungstage",14],["Urlaubstage",13],["Ziel",11],["Soll bis Stichtag",17],["Ist",9],["Erreichung",12],["Vorjahr",10],["Vorvorjahr",12]],"Monatsziele "+m.jahr);
+    head(s2,[["Monat",10],["Öffnungstage",14],["Urlaubstage",13],["Ziel",11],["Soll bis Stichtag",17],["Ist",9],["Erreichung",12],["Vorjahr",10],["Vorvorjahr",12]],cwT+"Monatsziele "+m.jahr);
     m.months.forEach((x,i)=>{ const row=s2.getRow(5+i); row.values=[x.label,x.offen,x.urlaub,+x.ziel.toFixed(2),x.ist!=null?+x.sollBis.toFixed(2):null,x.ist,x.ist!=null&&x.ziel>0?x.ist/x.ziel:null,x.vj,x.vvj]; row.getCell(7).numFmt="0%"; });
     const tr=s2.getRow(17); tr.values=["Gesamt",m.weightedDays,m.urlaubTage,m.ziel,+m.sollBis.toFixed(1),m.ist,m.ziel?m.ist/m.ziel:null,m.vjTotal,m.vvjTotal]; tr.font={bold:true}; tr.getCell(7).numFmt="0%";
     const s3=wb.addWorksheet("Wochen");
-    head(s3,[["KW",8],["von",12],["bis",12],["Wochenziel",13],["Ist",9]],"Wochenziele "+m.jahr);
+    head(s3,[["KW",8],["von",12],["bis",12],["Wochenziel",13],["Ist",9]],cwT+"Wochenziele "+m.jahr);
     m.weeks.forEach((w,i)=>{ s3.getRow(5+i).values=[w.kw,fmtDate(w.von),fmtDate(w.bis),+w.ziel.toFixed(2),w.ist]; });
     const s4=wb.addWorksheet("Tagesplan");
-    head(s4,[["Datum",12],["Tag",6],["Status",18],["Gewicht",9],["Tagesziel",11],["Ziel kumuliert",15],["Ist (Tagesdaten)",16]],"Tagesziele "+m.jahr);
-    let cum=0; const daily=zwDataFor(zwCur).daily;
+    head(s4,[["Datum",12],["Tag",6],["Status",18],["Gewicht",9],["Tagesziel",11],["Ziel kumuliert",15],["Ist (Tagesdaten)",16]],cwT+"Tagesziele "+m.jahr);
+    let cum=0; const daily=isCw?{}:zwDataFor(zwCur).daily;
     m.days.forEach((x,i)=>{ cum+=x.t; const row=s4.getRow(5+i);
       row.values=[fmtDate(x.d),ZW_DAY_NAMES[zwParse(x.d).getUTCDay()],x.why==="urlaub"?(x.label||"Betriebsurlaub"):x.why==="feiertag"?"Feiertag":x.why==="geschlossen"?"geschlossen":x.why==="halb"?"halber Tag":"geöffnet",x.w,+x.t.toFixed(3),+cum.toFixed(2),daily[x.d]!=null?daily[x.d]:null];
       if(!x.w) row.eachCell(c=>c.font={color:{argb:"FF9AA9B5"}}); });
-    const at=zwAkpTableFor(zwCur,m);
+    const at=isCw?null:zwAkpTableFor(zwCur,m);
     if(at&&at.rows.length){
       const hasFh=at.rows.some(r=>r.fh);
       const cols=[["#",5],["AKP",28]].concat(hasFh?[["Händler",28]]:[]).concat(at.kinds.map(k=>[at.lbl[k],16])).concat(at.kinds.includes("monat")?[["VJ Monat",11]]:[]).concat(at.kinds.includes("jahr")?[["VJ gl. Zeitraum",15]]:[]).concat([["Anteil",10]]);
@@ -18674,7 +18701,7 @@ async function zwExportExcel(){
       const tr2=s5.getRow(5+at.rows.length); tr2.values=["","Gesamt"].concat(hasFh?[""]:[]).concat(at.kinds.map(k=>at.tot[k])).concat(at.kinds.includes("monat")?[at.tot.vjMonat]:[]).concat(at.kinds.includes("jahr")?[at.tot.vjJahr]:[]).concat([1]); tr2.font={bold:true}; tr2.getCell(cols.length).numFmt="0%";
     }
     const buf=await wb.xlsx.writeBuffer();
-    await finalizeExcel(new Blob([buf],{type:XLSX_MIME}),"Zielauswertung_"+asciiFilenamePart(no.name||zwKey(zwCur))+"_"+m.jahr+".xlsx");
+    await finalizeExcel(new Blob([buf],{type:XLSX_MIME}),(isCw?"ClubWeiss_":"")+"Zielauswertung_"+asciiFilenamePart(no.name||zwKey(zwCur))+"_"+m.jahr+".xlsx");
   }catch(e){ toast("Excel fehlgeschlagen: "+(e.message||e)); pdfSendTarget=null; }
   finally{ zwBusy=false; }
 }
@@ -18703,6 +18730,12 @@ function zwRenderSetup(){
     </div>
     ${vj?`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:-6px 0 12px;font-size:12px;color:var(--muted)">Vorjahr ${p.jahr-1}: <b style="color:var(--ink)">${zwF(vj)}</b> · Vorschlag:
       ${[0,5,10,15,20].map(x=>`<button class="btn btn-ghost zw-sugg" data-v="${Math.round(vj*(1+x/100))}" style="padding:3px 9px;font-size:11.5px">${x?"+"+x+" %":"= VJ"} (${zwF(Math.round(vj*(1+x/100)))})</button>`).join("")}</div>`:""}
+    ${(()=>{ const cvj=key?(()=>{ let s2=0; for(const [k,v] of Object.entries(zwCwDataFor(p).monthly)) if(+k.slice(0,4)===p.jahr-1) s2+=+v||0; return s2; })():0;
+      return `<div class="zw-fld" style="background:#FFF6CC;border:1px solid #F2DC7A;border-radius:10px;padding:10px 12px">
+      <label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-weight:800;text-transform:none"><input type="checkbox" id="zwCwChk" style="width:16px;height:16px;margin:0"${p.cw_enabled?" checked":""}> 🏠 Club.Weiss-Ziel (Miete) zusätzlich erfassen</label>
+      <div id="zwCwRow" class="${p.cw_enabled?"":"hidden"}" style="margin-top:8px">
+        <label class="zw-fld" style="margin:0 0 4px">Club.Weiss-Jahresziel (Mietverträge)<input id="zwCwZiel" type="number" min="1" step="1" value="${p.cw_ziel??""}" placeholder="z.B. 30"></label>
+        <div style="font-size:12px;color:var(--muted);font-weight:600">${cvj?`Vorjahr ${p.jahr-1}: <b style="color:var(--ink)">${zwF(cvj)}</b> · `:""}Öffnungstage, Betriebsurlaub und Gewichtung wie beim Wertgarantie-Ziel. Im FH-PopUp erscheint es als 2. Karte.</div></div></div>`; })()}
     <div class="zw-fld">Öffnungstage <span style="font-weight:600">– Klick wechselt; Samstag: geschlossen → halber Tag → ganzer Tag</span>
       <div class="zw-days" id="zwDays">${["1","2","3","4","5","6","0"].map(dayBtn).join("")}</div></div>
     <div class="zw-fld">Betriebsurlaub
@@ -18725,6 +18758,7 @@ function zwRenderSetup(){
   const read=()=>{
     p.ziel=+$("zwZiel").value||null; p.jahr=+$("zwJahr").value; p.note=$("zwNote").value.trim()||null;
     p.gewichtung=(document.querySelector('input[name="zwGew"]:checked')||{}).value||"saison";
+    p.cw_enabled=$("zwCwChk").checked; p.cw_ziel=+$("zwCwZiel").value||null;
   };
   const preview=()=>{
     read();
@@ -18779,6 +18813,7 @@ function zwRenderSetup(){
     };
     setTimeout(()=>inp.focus(),50);
   }
+  $("zwCwChk").onchange=()=>{ $("zwCwRow").classList.toggle("hidden",!$("zwCwChk").checked); if($("zwCwChk").checked) setTimeout(()=>$("zwCwZiel").focus(),30); };
   $("zwSave").onclick=()=>zwSavePlan(read);
   if($("zwDelete")) $("zwDelete").onclick=zwDeletePlan;
 }
@@ -18786,11 +18821,12 @@ async function zwSavePlan(read){
   read(); const p=zwCur;
   if(!zwKey(p)){ $("zwHint").textContent=`Bitte zuerst ${zwScope(p)==="fh"?"einen Fachhändler":zwScope(p)==="filialgruppe"?"eine Filialgruppe":"eine Weitere Zuordnung"} auswählen.`; return; }
   if(!(p.ziel>0)){ $("zwHint").textContent="Bitte ein Jahresziel größer 0 eingeben."; return; }
+  if(p.cw_enabled&&!(p.cw_ziel>0)){ $("zwHint").textContent="Bitte ein Club.Weiss-Jahresziel größer 0 eingeben (oder den Haken entfernen)."; return; }
   const ur=(p.urlaub||[]).filter(u=>u.von||u.bis);
   if(ur.some(u=>!u.von||!u.bis||u.bis<u.von)){ $("zwHint").textContent="Bitte beim Betriebsurlaub Von- und Bis-Datum prüfen."; return; }
   if(!Object.values(p.open_days||{}).some(v=>v!=="closed")){ $("zwHint").textContent="Mindestens ein Öffnungstag ist nötig."; return; }
   $("zwHint").textContent=""; $("zwSave").disabled=true;
-  const row={scope:zwScope(p),scope_key:zwKey(p),fh_nr:zwScope(p)==="fh"?zwKey(p):null,jahr:p.jahr,ziel:p.ziel,open_days:p.open_days,urlaub:ur,gewichtung:p.gewichtung,akp_periods:p.akp_periods||[],note:p.note,updated_at:new Date().toISOString(),updated_by:supaUser.id};
+  const row={scope:zwScope(p),scope_key:zwKey(p),fh_nr:zwScope(p)==="fh"?zwKey(p):null,jahr:p.jahr,ziel:p.ziel,open_days:p.open_days,urlaub:ur,gewichtung:p.gewichtung,akp_periods:p.akp_periods||[],cw_enabled:!!p.cw_enabled,cw_ziel:p.cw_enabled?p.cw_ziel:null,note:p.note,updated_at:new Date().toISOString(),updated_by:supaUser.id};
   try{
     let res;
     if(p.id) res=await sb.from("fh_ziel_plans").update(row).eq("id",p.id).select().single();
@@ -18877,20 +18913,22 @@ async function zwEnsurePlans(){
   if(!zwPlansLoading) zwPlansLoading=zwLoadPlans().then(()=>{ zwPlansLoadedAt=Date.now(); }).finally(()=>{ zwPlansLoading=null; });
   await zwPlansLoading;
 }
-function zwMiniCard(p){
-  const m=zwModelFor(p), c=zwAc(m.ampel);
-  return `<div class="zw-mini ${m.ampel}" data-zwid="${p.id}" title="Zielauswertung öffnen">
+function zwMiniCard(p,art){
+  art=art==="cw"?"cw":"wg";
+  const m=zwModelFor(p,art), c=zwAc(m.ampel);
+  return `<div class="zw-mini ${m.ampel}" data-zwid="${p.id}" data-zwart="${art}" title="${art==="cw"?"Club.Weiss-":""}Zielauswertung öffnen">
     ${zwRingSvg(m.quote,m.anteil,c,58,false).replace('stroke="#E4EDF3"','stroke="rgba(255,255,255,.3)"').replace(/stroke="(#1E9E5A|#E8A317|#D64545|#009FE3)"/,'stroke="#fff"').replace('fill="#062A3F">','fill="#fff">')}
-    <div style="flex:1;min-width:0"><div style="font-size:10.5px;font-weight:800;opacity:.9;text-transform:uppercase">📈 Zielauswertung ${p.jahr} · ${ZW_SCOPE_LBL[zwScope(p)]}${zwScope(p)!=="fh"?": "+escapeHtml(zwKey(p)):""}</div>
+    <div style="flex:1;min-width:0"><div style="font-size:10.5px;font-weight:800;opacity:.9;text-transform:uppercase">${art==="cw"?"🏠 Club.Weiss-Ziel":zwHasCw(p)?"📈 Wertgarantie-Ziel":"📈 Zielauswertung"} ${p.jahr} · ${ZW_SCOPE_LBL[zwScope(p)]}${zwScope(p)!=="fh"?": "+escapeHtml(zwKey(p)):""}</div>
       <div class="t">${ZW_AMPEL_TXT[m.ampel]} · Ist ${zwF(m.ist)} von ${zwF(m.ziel)}</div>
       <div class="s">Soll bis Stichtag ${zwF(m.sollBis,1)} · Erreichung ${zwP(m.sollBis>0?m.ist/m.sollBis:null)} · nötig ${zwF(m.proTag,2)} pro Öffnungstag</div></div>
     <span style="font-weight:900;font-size:13px;white-space:nowrap">Öffnen ›</span></div>`;
 }
 function zwBlockHtml(plans,prefill,lbl){
-  return plans.map(zwMiniCard).join("")+(prefill?`<button class="btn btn-ghost zw-new-from" style="padding:5px 11px;font-size:12px;margin-bottom:10px">📈 Zielauswertung für ${escapeHtml(lbl)} anlegen</button>`:"");
+  // je Plan: 1. Wertgarantie-Produktion, 2. Club.Weiss (Nutzervorgabe 17.12.2026)
+  return plans.map(p=>zwMiniCard(p,"wg")+(zwHasCw(p)?zwMiniCard(p,"cw"):"")).join("")+(prefill?`<button class="btn btn-ghost zw-new-from" style="padding:5px 11px;font-size:12px;margin-bottom:10px">📈 Zielauswertung für ${escapeHtml(lbl)} anlegen</button>`:"");
 }
 function zwWireBlock(box,prefill){
-  box.querySelectorAll("[data-zwid]").forEach(el=>el.onclick=()=>zwOpenFromOutside(zwPlans.find(p=>p.id===el.dataset.zwid)));
+  box.querySelectorAll("[data-zwid]").forEach(el=>el.onclick=()=>zwOpenFromOutside(zwPlans.find(p=>p.id===el.dataset.zwid),null,el.dataset.zwart));
   const nb=box.querySelector(".zw-new-from"); if(nb) nb.onclick=()=>zwOpenFromOutside(null,prefill);
 }
 async function zwRenderFhBlock(){
@@ -18921,8 +18959,9 @@ async function zwRenderGroupBlock(scope,key,container){
   container.prepend(div);
   zwWireBlock(div,{scope,scope_key:key});
 }
-async function zwOpenFromOutside(plan,prefill){
+async function zwOpenFromOutside(plan,prefill,art){
   if(!zwVisible()) return;
+  zwArt=art==="cw"?"cw":"wg";
   $("zielModal").classList.remove("hidden");
   if(!EMPLOYEES.length) await loadEmployees();
   await zwEnsurePlans();

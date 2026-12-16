@@ -1220,3 +1220,5 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 -- 17.12.2026 Zielauswertung AKP: fh_ziel_plans.akp_periods text[] not null default '{monat,jahr}'
 --   Werte: tag | woche | monat | jahr | versand (= wie Versandzeitraum/Fokus; quartalsweise -> Quartal).
 --   Leeres Array = AKP in der Auswertung ausgeblendet.
+-- 17.12.2026 Club.Weiss-Ziel: fh_ziel_plans.cw_enabled boolean not null default false, cw_ziel numeric
+--   Ist = fh_contacts.miete_monthly (nur Monatswerte), gleiche Oeffnungstage/Urlaub/Gewichtung wie das WG-Ziel.
