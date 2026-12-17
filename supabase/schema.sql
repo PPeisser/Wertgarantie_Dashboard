@@ -1222,3 +1222,4 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 --   Leeres Array = AKP in der Auswertung ausgeblendet.
 -- 17.12.2026 Club.Weiss-Ziel: fh_ziel_plans.cw_enabled boolean not null default false, cw_ziel numeric
 --   Ist = fh_contacts.miete_monthly (nur Monatswerte), gleiche Oeffnungstage/Urlaub/Gewichtung wie das WG-Ziel.
+-- 17.12.2026 FH-Tagesproduktion: user_settings.fh_daily_enabled boolean not null default false; Admin-Schalter dashboard_kv 'fh_daily_enabled'
