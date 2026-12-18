@@ -18357,6 +18357,28 @@ function zwArtOf(p){ return zwArt==="cw"&&zwHasCw(p)?"cw":"wg"; }
 // Tag/Woche gibt es bei Club.Weiss nicht (keine Tageswerte) -> Monat
 function zwFokusFor(art){ return art==="cw"&&(zwFokus==="tag"||zwFokus==="woche")?"monat":zwFokus; }
 function zwModelFor(plan,art){ return art==="cw"?zwModel(zwCwPlan(plan),zwCwDataFor(plan)):zwModel(plan,zwDataFor(plan)); }
+// Manuelle Zielverteilung auf die Filialen (Nutzervorgabe 18.12.2026):
+// fh_ziel_plans.member_targets = {fh_nr: Ziel}. Jede Filiale bekommt ein
+// eigenes Teilmodell mit denselben Öffnungstagen/Urlaub/Gewichtung.
+function zwHasMt(p){ return !!(p&&zwScope(p)!=="fh"&&p.member_targets_enabled&&p.member_targets&&Object.values(p.member_targets).some(v=>+v>0)); }
+function zwMemberPlan(p,nr){ return {...p,scope:"fh",scope_key:nr,fh_nr:nr,ziel:+((p.member_targets||{})[nr])||0,cw_enabled:false}; }
+function zwMemberVj(p,nr){ let s2=0; for(const [k,v] of Object.entries(zwDataFor({scope:"fh",fh_nr:nr}).monthly)) if(+k.slice(0,4)===p.jahr-1) s2+=+v||0; return s2; }
+function zwFilialRows(p){
+  const mt=p.member_targets||{};
+  return zwMembers(p).map(nr=>{ const t=+mt[nr]||0; const mp=zwMemberPlan(p,nr); return {nr,name:fhResolveNameOrt(nr).name||nr,ort:fhResolveNameOrt(nr).ort||"",ziel:t,m:t>0?zwModel(mp,zwDataFor(mp)):null}; })
+    .sort((a,b)=>(b.ziel-a.ziel)||String(a.name).localeCompare(String(b.name),"de"));
+}
+function zwFilialenHtml(p){
+  if(!zwHasMt(p)) return "";
+  const rows=zwFilialRows(p), tot=rows.reduce((s2,r)=>s2+r.ziel,0);
+  const tr=rows.map(r=>{ const m=r.m;
+    if(!m) return `<tr style="color:var(--muted)"><td style="text-align:left">${escapeHtml(r.name)}${r.ort?` <span style="font-size:11px">· ${escapeHtml(r.ort)}</span>`:""}</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>kein Ziel</td></tr>`;
+    const q=m.sollBis>0?m.ist/m.sollBis:null;
+    return `<tr><td style="text-align:left"><b>${escapeHtml(r.name)}</b>${r.ort?` <span style="font-size:11px;color:var(--muted)">· ${escapeHtml(r.ort)}</span>`:""}</td><td>${zwF(r.ziel)}</td><td>${zwP(tot?r.ziel/tot:null,0)}</td><td>${zwF(m.sollBis,1)}</td><td><b>${zwF(m.ist)}</b></td><td><b style="color:${zwAc(m.ampel)}">${zwP(q)}</b></td><td>${zwF(m.hochrechnung)}</td><td><span class="zw-pill ${m.ampel}">${ZW_AMPEL_KURZ[m.ampel]}</span></td></tr>`; }).join("");
+  return `<div class="zw-box" style="margin-top:14px;overflow-x:auto"><h4>🏬 Filialen – manuelle Zielverteilung</h4>
+    <table class="zw-tbl"><thead><tr><th style="text-align:left">Filiale</th><th>Ziel</th><th>Anteil</th><th>Soll bis Stichtag</th><th>Ist</th><th>Erreichung</th><th>Hochrechnung</th><th>Status</th></tr></thead><tbody>${tr}</tbody></table>
+    <div style="font-size:11.5px;color:var(--muted);margin-top:6px">Jede Filiale wird mit ihrem eigenen Ziel und denselben Öffnungstagen, Betriebsurlaub und Gewichtung wie die Gruppe ausgewertet.</div></div>`;
+}
 // AKP der Händler eines Plans (Tageseinspielung + AKP-Kontaktdatenbank)
 function zwAkpsFor(p){
   const nrs=new Set(zwMembers(p)), grp=zwScope(p)!=="fh", byNr={};
@@ -18642,7 +18664,7 @@ function zwRenderAnalyse(){
     </div>
     <div class="zw-box" style="margin-top:14px;overflow-x:auto"><h4>Monatstabelle</h4>${zwMonthTable(m)}</div>
     ${isCw?`<div class="empty-note" style="margin-top:14px">🏠 Club.Weiss-Ziel: Ist = Miete-Produktion laut Club.Weiss-Report (Monatswerte). Öffnungstage, Betriebsurlaub und Gewichtung wie beim Wertgarantie-Ziel. AKP und KI-Analyse beziehen sich auf die Wertgarantie-Produktion.</div>`
-      :zwAkpHtml(zwCur,m)+`<div class="zw-box" style="margin-top:14px" id="zwAiBox">${zwAiHtml(ai)}</div>`}`;
+      :zwFilialenHtml(zwCur)+zwAkpHtml(zwCur,m)+`<div class="zw-box" style="margin-top:14px" id="zwAiBox">${zwAiHtml(ai)}</div>`}`;
   document.querySelectorAll("#zwPane .zw-fok").forEach(b=>b.onclick=()=>{ if(b.disabled) return; zwFokus=b.dataset.f; zwRenderAnalyse(); });
   document.querySelectorAll("#zwPane .zw-art").forEach(b=>b.onclick=()=>{ zwArt=b.dataset.a; zwRenderAnalyse(); });
   document.querySelectorAll("#zwPane .zw-akp").forEach(a=>a.onclick=(e)=>{
@@ -18821,6 +18843,12 @@ async function zwExportExcel(){
       at.rows.forEach((r,i)=>{ const row=s5.getRow(5+i); row.values=[i+1,r.name].concat(hasFh?[r.fh||""]:[]).concat(at.kinds.map(k=>r.vals[k])).concat(at.kinds.includes("monat")?[r.vjMonat]:[]).concat(at.kinds.includes("jahr")?[r.vjJahr]:[]).concat([r.anteil]); row.getCell(cols.length).numFmt="0.0%"; });
       const tr2=s5.getRow(5+at.rows.length); tr2.values=["","Gesamt"].concat(hasFh?[""]:[]).concat(at.kinds.map(k=>at.tot[k])).concat(at.kinds.includes("monat")?[at.tot.vjMonat]:[]).concat(at.kinds.includes("jahr")?[at.tot.vjJahr]:[]).concat([1]); tr2.font={bold:true}; tr2.getCell(cols.length).numFmt="0%";
     }
+    if(!isCw&&zwHasMt(zwCur)){
+      const s6=wb.addWorksheet("Filialen");
+      head(s6,[["Filiale",34],["Ort",18],["Ziel",10],["Anteil",10],["Soll bis Stichtag",17],["Ist",9],["Erreichung",12],["Hochrechnung",14],["Status",14]],"Filialen – manuelle Zielverteilung");
+      const fr=zwFilialRows(zwCur), ft=fr.reduce((s2,r)=>s2+r.ziel,0);
+      fr.forEach((r,i)=>{ const m2=r.m, row=s6.getRow(5+i); row.values=[r.name,r.ort,r.ziel||null,ft?r.ziel/ft:null,m2?+m2.sollBis.toFixed(1):null,m2?m2.ist:null,m2&&m2.sollBis>0?m2.ist/m2.sollBis:null,m2&&m2.hochrechnung!=null?Math.round(m2.hochrechnung):null,m2?ZW_AMPEL_KURZ[m2.ampel]:"kein Ziel"]; row.getCell(4).numFmt="0.0%"; row.getCell(7).numFmt="0.0%"; });
+    }
     const buf=await wb.xlsx.writeBuffer();
     await finalizeExcel(new Blob([buf],{type:XLSX_MIME}),(isCw?"ClubWeiss_":"")+"Zielauswertung_"+asciiFilenamePart(no.name||zwKey(zwCur))+"_"+m.jahr+".xlsx");
   }catch(e){ toast("Excel fehlgeschlagen: "+(e.message||e)); pdfSendTarget=null; }
@@ -18857,6 +18885,14 @@ function zwRenderSetup(){
       <div id="zwCwRow" class="${p.cw_enabled?"":"hidden"}" style="margin-top:8px">
         <label class="zw-fld" style="margin:0 0 4px">Club.Weiss-Jahresziel (Mietverträge)<input id="zwCwZiel" type="number" min="1" step="1" value="${p.cw_ziel??""}" placeholder="z.B. 30"></label>
         <div style="font-size:12px;color:var(--muted);font-weight:600">${cvj?`Vorjahr ${p.jahr-1}: <b style="color:var(--ink)">${zwF(cvj)}</b> · `:""}Öffnungstage, Betriebsurlaub und Gewichtung wie beim Wertgarantie-Ziel. Im FH-PopUp erscheint es als 2. Karte.</div></div></div>`; })()}
+    ${sc!=="fh"&&key?`<div class="zw-fld" style="background:#EAF6FC;border:1px solid #BFE3F5;border-radius:10px;padding:10px 12px">
+      <label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-weight:800;text-transform:none"><input type="checkbox" id="zwMtChk" style="width:16px;height:16px;margin:0"${p.member_targets_enabled?" checked":""}> 🏬 Zielverteilung auf die Filialen manuell festlegen</label>
+      <div id="zwMtRow" class="${p.member_targets_enabled?"":"hidden"}" style="margin-top:8px">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="btn btn-ghost" id="zwMtVj" style="padding:4px 10px;font-size:12px">nach Vorjahr verteilen</button><button class="btn btn-ghost" id="zwMtEq" style="padding:4px 10px;font-size:12px">gleichmäßig verteilen</button><button class="btn btn-ghost" id="zwMtSum" style="padding:4px 10px;font-size:12px">Gruppenziel = Summe</button></div>
+        <div style="max-height:300px;overflow:auto"><table class="zw-tbl" id="zwMtTbl"><thead><tr><th style="text-align:left">Filiale</th><th>Vorjahr ${p.jahr-1}</th><th>Ziel ${p.jahr}</th><th>Anteil</th></tr></thead><tbody>
+          ${zwMembers(p).map(nr=>({nr,n:fhResolveNameOrt(nr),vj:zwMemberVj(p,nr)})).sort((a,b)=>b.vj-a.vj).map(r=>`<tr><td style="text-align:left"><b>${escapeHtml(r.n.name||r.nr)}</b>${r.n.ort?` <span style="font-size:11px;color:var(--muted)">· ${escapeHtml(r.n.ort)}</span>`:""}</td><td>${zwF(r.vj)}</td><td><input class="zwMt-in" data-nr="${escapeHtml(r.nr)}" data-vj="${r.vj}" type="number" min="0" step="1" value="${(p.member_targets||{})[r.nr]??""}" style="width:80px;padding:4px 6px;text-align:right"></td><td class="zwMt-pct">–</td></tr>`).join("")}
+        </tbody></table></div>
+        <div id="zwMtSumLine" style="font-size:12.5px;font-weight:700;margin-top:6px"></div></div></div>`:""}
     <div class="zw-fld">Öffnungstage <span style="font-weight:600">– Klick wechselt; Samstag: geschlossen → halber Tag → ganzer Tag</span>
       <div class="zw-days" id="zwDays">${["1","2","3","4","5","6","0"].map(dayBtn).join("")}</div></div>
     <div class="zw-fld">Betriebsurlaub
@@ -18880,6 +18916,7 @@ function zwRenderSetup(){
     p.ziel=+$("zwZiel").value||null; p.jahr=+$("zwJahr").value; p.note=$("zwNote").value.trim()||null;
     p.gewichtung=(document.querySelector('input[name="zwGew"]:checked')||{}).value||"saison";
     p.cw_enabled=$("zwCwChk").checked; p.cw_ziel=+$("zwCwZiel").value||null;
+    if($("zwMtChk")){ p.member_targets_enabled=$("zwMtChk").checked; const mt={}; document.querySelectorAll("#zwMtTbl .zwMt-in").forEach(i=>{ const v=+i.value; if(v>0) mt[i.dataset.nr]=v; }); p.member_targets=mt; }
   };
   const preview=()=>{
     read();
@@ -18934,6 +18971,30 @@ function zwRenderSetup(){
     };
     setTimeout(()=>inp.focus(),50);
   }
+  const mtSum=()=>{
+    if(!$("zwMtTbl")) return;
+    const ins=[...document.querySelectorAll("#zwMtTbl .zwMt-in")], tot=ins.reduce((s2,i)=>s2+(+i.value||0),0), gz=+$("zwZiel").value||0;
+    ins.forEach(i=>{ i.closest("tr").querySelector(".zwMt-pct").textContent=tot?zwP((+i.value||0)/tot,1):"–"; });
+    const d=tot-gz;
+    $("zwMtSumLine").innerHTML=`Summe Filialen <b>${zwF(tot)}</b> · Gruppenziel <b>${zwF(gz)}</b> · `+(Math.abs(d)<0.5?`<span style="color:#1E9E5A">✓ passt</span>`:`<span style="color:#D64545">Differenz ${d>0?"+":""}${zwF(d)}</span>`);
+  };
+  const mtDist=(byVj)=>{
+    const ins=[...document.querySelectorAll("#zwMtTbl .zwMt-in")], gz=+$("zwZiel").value||0;
+    if(!(gz>0)){ $("zwHint").textContent="Bitte zuerst das Gruppenziel eingeben."; return; }
+    let w=ins.map(i=>byVj?(+i.dataset.vj||0):1); if(!w.some(x=>x>0)) w=ins.map(()=>1);
+    const W=w.reduce((a,b)=>a+b,0), raw=w.map(x=>gz*x/W), base=raw.map(Math.floor);
+    let rest=gz-base.reduce((a,b)=>a+b,0);
+    raw.map((x,i)=>[x-base[i],i]).sort((a,b)=>b[0]-a[0]).forEach(([,i])=>{ if(rest>0){ base[i]++; rest--; } });
+    ins.forEach((i,k)=>i.value=base[k]||""); mtSum();
+  };
+  if($("zwMtChk")){
+    $("zwMtChk").onchange=()=>{ $("zwMtRow").classList.toggle("hidden",!$("zwMtChk").checked); mtSum(); };
+    document.querySelectorAll("#zwMtTbl .zwMt-in").forEach(i=>i.oninput=mtSum);
+    $("zwMtVj").onclick=()=>mtDist(true); $("zwMtEq").onclick=()=>mtDist(false);
+    $("zwMtSum").onclick=()=>{ const tot=[...document.querySelectorAll("#zwMtTbl .zwMt-in")].reduce((s2,i)=>s2+(+i.value||0),0); if(tot>0){ $("zwZiel").value=tot; preview(); mtSum(); } };
+    $("zwZiel").addEventListener("input",mtSum);
+    mtSum();
+  }
   $("zwCwChk").onchange=()=>{ $("zwCwRow").classList.toggle("hidden",!$("zwCwChk").checked); if($("zwCwChk").checked) setTimeout(()=>$("zwCwZiel").focus(),30); };
   $("zwSave").onclick=()=>zwSavePlan(read);
   if($("zwDelete")) $("zwDelete").onclick=zwDeletePlan;
@@ -18942,12 +19003,17 @@ async function zwSavePlan(read){
   read(); const p=zwCur;
   if(!zwKey(p)){ $("zwHint").textContent=`Bitte zuerst ${zwScope(p)==="fh"?"einen Fachhändler":zwScope(p)==="filialgruppe"?"eine Filialgruppe":"eine Weitere Zuordnung"} auswählen.`; return; }
   if(!(p.ziel>0)){ $("zwHint").textContent="Bitte ein Jahresziel größer 0 eingeben."; return; }
+  if(p.member_targets_enabled&&zwScope(p)!=="fh"){
+    const tot=Object.values(p.member_targets||{}).reduce((s2,v)=>s2+(+v||0),0);
+    if(!(tot>0)){ $("zwHint").textContent="Bitte mindestens einer Filiale ein Ziel geben (oder den Haken bei der Zielverteilung entfernen)."; return; }
+    if(Math.abs(tot-p.ziel)>=0.5){ $("zwHint").textContent=`Die Summe der Filialziele (${zwF(tot)}) weicht vom Gruppenziel (${zwF(p.ziel)}) ab – bitte anpassen oder „Gruppenziel = Summe“ klicken.`; return; }
+  }
   if(p.cw_enabled&&!(p.cw_ziel>0)){ $("zwHint").textContent="Bitte ein Club.Weiss-Jahresziel größer 0 eingeben (oder den Haken entfernen)."; return; }
   const ur=(p.urlaub||[]).filter(u=>u.von||u.bis);
   if(ur.some(u=>!u.von||!u.bis||u.bis<u.von)){ $("zwHint").textContent="Bitte beim Betriebsurlaub Von- und Bis-Datum prüfen."; return; }
   if(!Object.values(p.open_days||{}).some(v=>v!=="closed")){ $("zwHint").textContent="Mindestens ein Öffnungstag ist nötig."; return; }
   $("zwHint").textContent=""; $("zwSave").disabled=true;
-  const row={scope:zwScope(p),scope_key:zwKey(p),fh_nr:zwScope(p)==="fh"?zwKey(p):null,jahr:p.jahr,ziel:p.ziel,open_days:p.open_days,urlaub:ur,gewichtung:p.gewichtung,akp_periods:p.akp_periods||[],cw_enabled:!!p.cw_enabled,cw_ziel:p.cw_enabled?p.cw_ziel:null,note:p.note,updated_at:new Date().toISOString(),updated_by:supaUser.id};
+  const row={scope:zwScope(p),scope_key:zwKey(p),fh_nr:zwScope(p)==="fh"?zwKey(p):null,jahr:p.jahr,ziel:p.ziel,open_days:p.open_days,urlaub:ur,gewichtung:p.gewichtung,akp_periods:p.akp_periods||[],cw_enabled:!!p.cw_enabled,cw_ziel:p.cw_enabled?p.cw_ziel:null,member_targets_enabled:zwScope(p)!=="fh"&&!!p.member_targets_enabled,member_targets:zwScope(p)!=="fh"&&p.member_targets_enabled?(p.member_targets||{}):{},note:p.note,updated_at:new Date().toISOString(),updated_by:supaUser.id};
   try{
     let res;
     if(p.id) res=await sb.from("fh_ziel_plans").update(row).eq("id",p.id).select().single();
@@ -19034,19 +19100,19 @@ async function zwEnsurePlans(){
   if(!zwPlansLoading) zwPlansLoading=zwLoadPlans().then(()=>{ zwPlansLoadedAt=Date.now(); }).finally(()=>{ zwPlansLoading=null; });
   await zwPlansLoading;
 }
-function zwMiniCard(p,art){
+function zwMiniCard(p,art,memberNr){
   art=art==="cw"?"cw":"wg";
-  const m=zwModelFor(p,art), c=zwAc(m.ampel);
+  const m=memberNr?zwModelFor(zwMemberPlan(p,memberNr)):zwModelFor(p,art), c=zwAc(m.ampel);
   return `<div class="zw-mini ${m.ampel}" data-zwid="${p.id}" data-zwart="${art}" title="${art==="cw"?"Club.Weiss-":""}Zielauswertung öffnen">
     ${zwRingSvg(m.quote,m.anteil,c,58,false).replace('stroke="#E4EDF3"','stroke="rgba(255,255,255,.3)"').replace(/stroke="(#1E9E5A|#E8A317|#D64545|#009FE3)"/,'stroke="#fff"').replace('fill="#062A3F">','fill="#fff">')}
-    <div style="flex:1;min-width:0"><div style="font-size:10.5px;font-weight:800;opacity:.9;text-transform:uppercase">${art==="cw"?"🏠 Club.Weiss-Ziel":zwHasCw(p)?"📈 Wertgarantie-Ziel":"📈 Zielauswertung"} ${p.jahr} · ${ZW_SCOPE_LBL[zwScope(p)]}${zwScope(p)!=="fh"?": "+escapeHtml(zwKey(p)):""}</div>
+    <div style="flex:1;min-width:0"><div style="font-size:10.5px;font-weight:800;opacity:.9;text-transform:uppercase">${memberNr?"🏬 Filialziel":art==="cw"?"🏠 Club.Weiss-Ziel":zwHasCw(p)?"📈 Wertgarantie-Ziel":"📈 Zielauswertung"} ${p.jahr} · ${ZW_SCOPE_LBL[zwScope(p)]}${zwScope(p)!=="fh"?": "+escapeHtml(zwKey(p)):""}</div>
       <div class="t">${ZW_AMPEL_TXT[m.ampel]} · Ist ${zwF(m.ist)} von ${zwF(m.ziel)}</div>
       <div class="s">Soll bis Stichtag ${zwF(m.sollBis,1)} · Erreichung ${zwP(m.sollBis>0?m.ist/m.sollBis:null)} · nötig ${zwF(m.proTag,2)} pro Öffnungstag</div></div>
     <span style="font-weight:900;font-size:13px;white-space:nowrap">Öffnen ›</span></div>`;
 }
-function zwBlockHtml(plans,prefill,lbl){
+function zwBlockHtml(plans,prefill,lbl,memberNr){
   // je Plan: 1. Wertgarantie-Produktion, 2. Club.Weiss (Nutzervorgabe 17.12.2026)
-  return plans.map(p=>zwMiniCard(p,"wg")+(zwHasCw(p)?zwMiniCard(p,"cw"):"")).join("")+(prefill?`<button class="btn btn-ghost zw-new-from" style="padding:5px 11px;font-size:12px;margin-bottom:10px">📈 Zielauswertung für ${escapeHtml(lbl)} anlegen</button>`:"");
+  return plans.map(p=>(memberNr&&zwHasMt(p)&&+(p.member_targets||{})[memberNr]>0?zwMiniCard(p,"wg",memberNr):"")+zwMiniCard(p,"wg")+(zwHasCw(p)?zwMiniCard(p,"cw"):"")).join("")+(prefill?`<button class="btn btn-ghost zw-new-from" style="padding:5px 11px;font-size:12px;margin-bottom:10px">📈 Zielauswertung für ${escapeHtml(lbl)} anlegen</button>`:"");
 }
 function zwWireBlock(box,prefill){
   box.querySelectorAll("[data-zwid]").forEach(el=>el.onclick=()=>zwOpenFromOutside(zwPlans.find(p=>p.id===el.dataset.zwid),null,el.dataset.zwart));
@@ -19063,7 +19129,7 @@ async function zwRenderFhBlock(){
   const y=(state.latest&&state.latest.jahr)||new Date().getFullYear();
   const mine=zwPlans.filter(p=>p.jahr===y&&((zwScope(p)==="fh"&&zwKey(p)===nr)||(fg&&zwScope(p)==="filialgruppe"&&zwKey(p)===fg)||(wz&&zwScope(p)==="zuordnung"&&zwKey(p)===wz)));
   const hasOwn=mine.some(p=>zwScope(p)==="fh");
-  box.innerHTML=zwBlockHtml(mine,hasOwn?null:{scope:"fh",scope_key:nr,fh_nr:nr},"diesen Händler");
+  box.innerHTML=zwBlockHtml(mine,hasOwn?null:{scope:"fh",scope_key:nr,fh_nr:nr},"diesen Händler",nr);
   box.classList.remove("hidden");
   zwWireBlock(box,{scope:"fh",scope_key:nr,fh_nr:nr});
 }

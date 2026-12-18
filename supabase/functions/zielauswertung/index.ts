@@ -429,7 +429,19 @@ async function planContext(admin, plan, fokus) {
     if (stt && stt.slice(0, 4) >= String(y)) { const lim = (y - 1) + "-" + (stt.slice(0, 4) === String(y) ? stt.slice(5, 7) : "12"); vjS = 0; for (const [k, v] of Object.entries(cm)) if (k.slice(0, 4) === String(y - 1) && k <= lim) vjS += +v || 0; }
     cw = { model: zwModel({ ...plan, ziel: +plan.cw_ziel }, { stichtag: stt, lj: null, vjSame: vjS, monthly: cm, daily: {}, dailyFrom: null }) };
   }
-  return { name, ort, betreuer, idLabel, contact: rows[0] || null, members: rows.length, model, akp, cw };
+  // Manuelle Zielverteilung auf die Filialen (Nutzervorgabe 18.12.2026)
+  let filialen = null;
+  if (scope !== "fh" && plan.member_targets_enabled && plan.member_targets) {
+    const mt = plan.member_targets;
+    filialen = rows.map((c, i) => {
+      const tz = +mt[c.fh_nr] || 0, f = fhs[i];
+      const nm = (f && f.name) || c.name || c.akq_name || c.miete_name || c.fh_nr, ot = (f && f.ort) || c.ort || "";
+      const md = tz > 0 ? zwModel({ ...plan, ziel: tz }, { stichtag: data.stichtag, lj: f ? +f.lj || 0 : null, vjSame: f ? +f.vj || 0 : null, monthly: mergedMonthly(st.dailyFH[c.fh_nr], c.prod_monthly), daily: st.dailyFH[c.fh_nr] || {}, dailyFrom: st.dailyFrom }) : null;
+      return { nr: c.fh_nr, name: nm, ort: ot, ziel: tz, model: md };
+    }).sort((a, b) => (b.ziel - a.ziel) || String(a.name).localeCompare(String(b.name)));
+    if (!filialen.some((x) => x.ziel > 0)) filialen = null;
+  }
+  return { name, ort, betreuer, idLabel, contact: rows[0] || null, members: rows.length, model, akp, cw, filialen };
 }
 
 // ---------- PDF ----------
@@ -681,6 +693,34 @@ async function buildPdf(ctx, plan, ai, fokus) {
     [[C.grey, "Ziel kumuliert"], [C.blue, "Ist kumuliert"], [C.navy, "Vorjahr kumuliert"]].forEach(([c, t]) => { RR(lx, y - ch + 10, 12, 3.5, 1.5, c); T(t, lx + 15, y - ch + 9, { size: 7, color: C.muted }); lx += tw(t, 7) + 30; });
   }
   footer();
+
+  // ---------- Filialen (manuelle Zielverteilung) ----------
+  const fl = isCw ? null : ctx.filialen;
+  if (fl && fl.length) {
+    const ftot = fl.reduce((s, r) => s + r.ziel, 0);
+    const cols = [["Filiale", 0.3], ["Ziel", 0.08], ["Anteil", 0.08], ["Soll bis Stichtag", 0.12], ["Ist", 0.08], ["Erreichung", 0.11], ["Hochrechnung", 0.11], ["Status", 0.12]];
+    const per = 24, pages = Math.ceil(fl.length / per);
+    for (let pg = 0; pg < pages; pg++) {
+      topBar("Filialen \u2013 Zielverteilung" + (pages > 1 ? " (" + (pg + 1) + "/" + pages + ")" : ""));
+      const ay = H - 82;
+      box(M, ay, W - 2 * M, ay - 30, "Filialen \u2013 manuelle Zielverteilung  \u00b7  " + fl.length + " Filialen  \u00b7  Summe " + fN(ftot));
+      const iw = W - 2 * M - 24; let cx = M + 12; let ty = ay - 36;
+      cols.forEach(([h, w], ci) => { T(h.toUpperCase(), ci === 0 ? cx : ci === 7 ? cx + w * iw / 2 : cx + w * iw - 4, ty, { bold: true, size: 6.8, color: C.muted, align: ci === 0 ? undefined : ci === 7 ? "center" : "right" }); cx += w * iw; });
+      R(M + 12, ty - 5, iw, 1.2, C.line);
+      fl.slice(pg * per, pg * per + per).forEach((r, ri) => {
+        ty -= 16.5;
+        if (ri % 2 === 0) R(M + 8, ty - 4.5, iw + 8, 16, C.zebra);
+        const md = r.model, q = md && md.sollBis > 0 ? md.ist / md.sollBis : null;
+        let nm = r.name + (r.ort ? "  \u00b7  " + r.ort : ""); while (tw(nm, 8) > cols[0][1] * iw - 6 && nm.length > 3) nm = nm.slice(0, -2) + "\u2026";
+        const v = [nm, r.ziel ? fN(r.ziel) : "\u2013", ftot ? fP(r.ziel / ftot, 0) : "\u2013", md ? fN(md.sollBis, 1) : "\u2013", md ? fN(md.ist) : "\u2013", fP(q), md ? fN(md.hochrechnung) : "\u2013", md ? AMPEL_KURZ[md.ampel] : "kein Ziel"];
+        if (md) RR(M + 12 + iw * 0.88 + 4, ty - 3.5, iw * 0.12 - 8, 12.5, 6, ampC(md.ampel), { op: 0.15 });
+        let xx = M + 12;
+        v.forEach((val, ci) => { const w = cols[ci][1] * iw; T(val, ci === 0 ? xx : ci === 7 ? xx + w / 2 : xx + w - 4, ty, { size: 8, bold: ci === 0 || ci === 4 || ci === 5 || ci === 7, color: (ci === 5 || ci === 7) && md ? ampC(md.ampel) : md ? C.ink : C.muted, align: ci === 0 ? undefined : ci === 7 ? "center" : "right" }); xx += w; });
+      });
+      T("Jede Filiale wird mit ihrem eigenen Ziel und denselben \u00d6ffnungstagen, Betriebsurlaub und Gewichtung wie die Gruppe ausgewertet.", M + 12, 40, { size: 6.8, color: C.muted });
+      footer();
+    }
+  }
 
   // ---------- AKP (Aktivpartner) ----------
   const ak = ctx.akp;
