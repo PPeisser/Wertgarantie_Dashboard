@@ -6128,15 +6128,41 @@ function parseMieteReport(wb,filename){
 // dient bewusst "Fachhändler Nr geliefert" (Spalte AA) - das ist die im
 // restlichen Dashboard bekannte FH-Nr, NICHT die separate "FH Nr"-Spalte
 // (Spalte A) am Zeilenanfang, die davon abweichen kann.
+//
+// Bug-Report 19.12.2026 ("20261218_Reporting_MsK.xlsx wird nicht
+// verarbeitet"): Club.Weiss hat die Spalte in "Fachhaendler Nr geliefert"
+// (ae statt ä) umbenannt - idxFh war -1, jedes Blatt wurde übersprungen und
+// der Import endete mit "Format nicht erkannt". Zusätzlich haben die Blätter
+// ein aufgeblähtes "!ref" (A1:AD1046308 bei nur ~1.400 echten Zeilen):
+// toRows() baute dafür >1 Mio. leere Zeilen (≈20 s, ≈700 MB je Blatt) und
+// konnte den Browser abstürzen lassen - daher toRowsIgnoringRef().
+// Schlüssel ist jetzt die Spalte "FH Nr" (Spalte A): darunter liegen alle
+// seit dem Neuformat (25.09.2026, parseMieteReportV2) eingespielten Daten,
+// "Fachhaendler Nr geliefert" enthält in dieser Datei teils Club.Weiss-
+// Nummern (z.B. 202032 statt 1039185) und würde Verträge auf Phantom-
+// Händler buchen. Nur wenn "FH Nr" fehlt, wird "geliefert" genommen.
+// Doppelzählung ausgeschlossen: nur die Blätter "AT_<Jahr>" werden gelesen
+// (nicht "Daten_alle_Mietverträge", das AT+DE nochmals enthält, nicht
+// "DE_<Jahr>", nicht "Storno" - stornierte Verträge sind in den AT-Blättern
+// bereits nicht mehr enthalten), fh_sync_miete ERSETZT je Monat (kein
+// Aufaddieren bei erneutem Einspielen) und coveredMonths setzt Händler, die
+// in der Datei für einen abgedeckten Monat nicht (mehr) vorkommen, auf 0.
+const MIETE_HDR_FH=h=>/^FH Nr$/i.test(h);
+const MIETE_HDR_FH_GELIEFERT=h=>/^Fachh(ä|ae)ndler Nr geliefert$/i.test(h);
+const MIETE_HDR_CLUBNR=h=>/^H(ä|ae)ndler Nr geliefert$/i.test(h);
 function parseMieteReportLegacy(wb,yearSheets){
   const byFh={};
   let totalRows=0;
+  const coveredMonths=new Set();
+  const yearMax={};
   for(const sheetName of yearSheets){
-    const rows=toRows(wb.Sheets[sheetName]);
+    const rows=toRowsIgnoringRef(wb.Sheets[sheetName]);
     if(!rows.length) continue;
-    const header=rows[0].map(normHeader);
-    const idxFh=header.findIndex(h=>h==="Fachhändler Nr geliefert");
-    const idxClubNr=header.findIndex(h=>h==="Händler Nr geliefert");
+    const header=(rows[0]||[]).map(normHeader);
+    const idxFhMain=header.findIndex(MIETE_HDR_FH);
+    const idxFhGel=header.findIndex(MIETE_HDR_FH_GELIEFERT);
+    const idxFh=idxFhMain>-1?idxFhMain:idxFhGel;
+    const idxClubNr=header.findIndex(MIETE_HDR_CLUBNR);
     const idxDatum=header.findIndex(h=>h==="Datum");
     // Kategorie-Spalte (Weiße/Braune Ware) hieß in älteren Jahresblättern
     // "Sortiment", heißt ab AT_2026 "Gerät Bez" - "Sortiment" zeigt dort auf
@@ -6153,14 +6179,16 @@ function parseMieteReportLegacy(wb,yearSheets){
     const idxBez=header.findIndex(h=>h==="FH Bez (ohne Nr)");
     if(idxFh<0||idxDatum<0) continue;
     for(let i=1;i<rows.length;i++){
-      const r=rows[i]; if(!r||r[idxFh]==null||r[idxFh]==="") continue;
-      const fhNr=String(r[idxFh]).trim(); if(!fhNr) continue;
+      const r=rows[i]; if(!r) continue;
+      let fhNr=r[idxFh]!=null?String(r[idxFh]).trim():"";
+      if(!/^\d+$/.test(fhNr)&&idxFhGel>-1&&idxFhGel!==idxFh) fhNr=r[idxFhGel]!=null?String(r[idxFhGel]).trim():"";
       // Nur echte (rein numerische) FH-Nummern übernehmen (siehe gleicher Guard
       // in parseAuswertung/parseAkquiseStaffeln) - sonst können Summen-/
       // Fußzeilen als Phantom-Fachhändler landen.
-      if(!/^\d+$/.test(fhNr)) continue;
+      if(!fhNr||!/^\d+$/.test(fhNr)) continue;
       const datum=cellDate(r[idxDatum]); if(!datum) continue;
       const ym=datum.slice(0,7);
+      const yy=ym.slice(0,4); if(!yearMax[yy]||ym>yearMax[yy]) yearMax[yy]=ym;
       const count=idxAnzahl>-1?(num(r[idxAnzahl])||1):1;
       if(!byFh[fhNr]) byFh[fhNr]={monthly:{},sortiment:{},clubNr:null,name:null};
       byFh[fhNr].monthly[ym]=(byFh[fhNr].monthly[ym]||0)+count;
@@ -6183,7 +6211,19 @@ function parseMieteReportLegacy(wb,yearSheets){
       totalRows++;
     }
   }
-  return totalRows?{byFh,totalRows}:null;
+  // Abgedeckte Monate: je Jahr Jänner bis zum letzten Monat mit Daten,
+  // ältere Jahre (nicht das neueste der Datei) komplett.
+  const years=Object.keys(yearMax).sort(), newest=years[years.length-1];
+  for(const y of years){
+    const last=y===newest?+yearMax[y].slice(5,7):12;
+    for(let m=1;m<=last;m++) coveredMonths.add(y+"-"+String(m).padStart(2,"0"));
+  }
+  // Für die abgedeckten Monate ist die Datei die komplette Wahrheit: fehlende
+  // Monate eines Händlers als 0 mitschicken, sonst bliebe ein alter Wert
+  // stehen (fh_sync_miete ersetzt nur die übergebenen Monate und entfernt
+  // 0-Monate anschließend wieder).
+  for(const rec of Object.values(byFh)) for(const ym of coveredMonths) if(rec.monthly[ym]==null) rec.monthly[ym]=0;
+  return totalRows?{byFh,totalRows,coveredMonths:[...coveredMonths]}:null;
 }
 // Neuformat seit 25.09.2026 ("*_CW-FH_Produktion.xlsx", Blätter "Produktion
 // <Jahr>" statt "AT_<Jahr>"): anders als beim Altformat ist hier NICHT mehr
