@@ -18851,7 +18851,10 @@ async function zwExportPdf(){
     const blob=new Blob([bytes],{type:"application/pdf"});
     const shim={output:(t)=>t==="blob"?blob:t==="bloburl"?URL.createObjectURL(blob):"data:application/pdf;base64,"+r.pdfBase64,
       save:(fn)=>{ const u=URL.createObjectURL(blob), a=document.createElement("a"); a.href=u; a.download=fn; document.body.appendChild(a); a.click(); a.remove(); }};
-    await finalizePdf(shim,asciiFilenamePart(r.filename||"Zielauswertung.pdf"));
+    // Bug-Report 28.12.2026: asciiFilenamePart() ersetzt auch den Punkt -
+    // aus "….pdf" wurde "…_pdf", der Mail-Anhang kam ohne Endung an und wurde
+    // nicht als PDF erkannt. Endung daher erst nach dem Bereinigen anhängen.
+    await finalizePdf(shim,asciiFilenamePart(String(r.filename||"Zielauswertung").replace(/\.pdf$/i,""))+".pdf");
   }catch(e){ toast("PDF fehlgeschlagen: "+(e.message||e)); pdfSendTarget=null; }
   finally{ zwBusy=false; }
 }
