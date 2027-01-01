@@ -1224,3 +1224,4 @@ create index if not exists akp_contacts_weitere_zuordnung_idx on public.akp_cont
 --   Ist = fh_contacts.miete_monthly (nur Monatswerte), gleiche Oeffnungstage/Urlaub/Gewichtung wie das WG-Ziel.
 -- 17.12.2026 FH-Tagesproduktion: user_settings.fh_daily_enabled boolean not null default false; Admin-Schalter dashboard_kv 'fh_daily_enabled'
 -- 18.12.2026 Filialziele: fh_ziel_plans.member_targets_enabled boolean default false, member_targets jsonb {fh_nr: Ziel} (nur Filialgruppe/Weitere Zuordnung)
+-- 01.01.2027 Jahreswechsel: dashboard_kv 'year_cfg' (Jahresziele je Jahr AT/Mitarbeiter, Akquise-Jahr-Umstellung, FH-Anlagejahre Aktivierungsquote)

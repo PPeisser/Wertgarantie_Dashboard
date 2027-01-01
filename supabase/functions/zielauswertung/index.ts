@@ -939,6 +939,11 @@ async function runScheduled(admin, body, secret) {
       if (!body.force && count && !isDue(sub.interval, t)) { out.push({ sub: sub.id, skipped: "nicht fällig" }); continue; }
       const { data: ex } = await admin.from("fh_ziel_sends").select("id").eq("subscription_id", sub.id).eq("period_key", pk).maybeSingle();
       if (ex && !body.force) { out.push({ sub: sub.id, skipped: "bereits versendet" }); continue; }
+      // Jahreswechsel: Pläne eines abgeschlossenen Jahres nicht mehr
+      // verschicken, sobald die Auswertung im neuen Jahr angekommen ist
+      // (der Jahresabschluss-Bericht mit Stand 31.12. geht davor noch raus).
+      const stNow = (await loadState(admin)).latest.vortag || "";
+      if (!body.force && stNow && +plan.jahr < +stNow.slice(0, 4)) { out.push({ sub: sub.id, skipped: "Zieljahr " + plan.jahr + " abgeschlossen" }); continue; }
       const fokus = ZW_INTERVAL_FOKUS[sub.interval] || "jahr";
       const ctx = await planContext(admin, plan, fokus);
       let ai = plan.ai_report || null;

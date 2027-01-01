@@ -551,6 +551,14 @@ td .betr{font-size:11px;color:var(--muted)}
 #betreuungModal{z-index:60}
 #glNeuModal{z-index:60}
 #historyModal{z-index:75}
+#yearModal{z-index:62}
+#yearModal table.yr{border-collapse:collapse;width:100%;font-size:13px}
+#yearModal table.yr th{font-size:11px;color:var(--muted);text-align:right;padding:5px 6px;border-bottom:2px solid var(--line)}
+#yearModal table.yr th:first-child,#yearModal table.yr td:first-child{text-align:left}
+#yearModal table.yr td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right}
+#yearModal input.yr-in{width:96px;border:2px solid var(--line);border-radius:8px;padding:5px 7px;font:inherit;text-align:right}
+#yearModal .yr-box{background:var(--panel-2,#F3F7FA);border-radius:12px;padding:12px 14px;margin:10px 0}
+#yearModal .yr-st{display:block;margin:4px 0;font-size:13px;line-height:1.45}
 #zielModal{z-index:69}
 .zw-mini{display:flex;gap:12px;align-items:center;border-radius:12px;padding:10px 12px;margin:0 0 10px;color:#fff;cursor:pointer}
 .zw-mini.gruen{background:linear-gradient(120deg,#13804A,#1E9E5A)}.zw-mini.gelb{background:linear-gradient(120deg,#C98A0C,#E8A317)}.zw-mini.rot{background:linear-gradient(120deg,#B83434,#D64545)}.zw-mini.neutral{background:linear-gradient(120deg,#062A3F,#009FE3)}
@@ -1280,6 +1288,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
             <button data-y="2024">2024</button>
             <button data-y="2025">2025</button>
             <button data-y="2026">2026</button>
+            <button data-y="2027" class="hidden">2027</button>
           </span>
           <button type="button" class="btn btn-ghost no-print" id="akqShowAllBtn" style="padding:5px 10px;font-size:11px;border-radius:9px" title="Alle akquiserelevanten Fachhändler mit ihrer Vortagsproduktion anzeigen">Alle · nach Vortag ⤢</button>
           </span></h3>
@@ -1291,7 +1300,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
     <h2 class="sec"><svg class="arr" viewBox="0 0 60 30"><path d="M4 22 C 20 10, 35 8, 48 12" fill="none" stroke="#009FE3" stroke-width="6" stroke-linecap="round"/><path d="M39 4 L 56 13 L 37 20 Z" fill="#009FE3"/></svg> Akquise-Fokus</h2>
     <div class="duo">
       <div class="panel">
-        <h3><span class="dot" style="background:var(--neg)"></span>Akquise ohne Produktion 2026 <small id="akqOpWho" style="color:var(--muted);font-weight:600"></small></h3>
+        <h3><span class="dot" style="background:var(--neg)"></span>Akquise ohne Produktion <span id="akqOpYear">2026</span> <small id="akqOpWho" style="color:var(--muted);font-weight:600"></small></h3>
         <div id="akqOpBody" style="max-height:420px;overflow:auto"></div>
       </div>
       <div class="panel">
@@ -2284,6 +2293,19 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
 </div>
 
 <!-- Admin-Panel -->
+<!-- Jahreswechsel & Ziele (Nutzervorgabe 01.01.2027): alle Jahresziele
+     (Österreich + je Mitarbeiter), Umstellung der Akquisestaffeln aufs neue
+     Jahr und FH-Anlagejahre der Aktivierungsquote je Jahr einstellbar. -->
+<div class="modal-bg hidden" id="yearModal">
+  <div class="modal wide" style="max-width:900px">
+    <div style="display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-bottom:6px">
+      <h3 style="margin:0">📅 Jahreswechsel &amp; Ziele</h3>
+      <button class="btn btn-ghost" id="yearClose" style="padding:7px 12px">✕ Schließen</button>
+    </div>
+    <div id="yearBody"></div>
+  </div>
+</div>
+
 <div class="modal-bg hidden" id="adminModal">
   <div class="modal wide">
     <div style="display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-bottom:6px">
@@ -2296,6 +2318,7 @@ body.pdf-mode .wrap{width:1400px;max-width:1400px;margin:0;padding:10px 14px 20p
       <button class="btn btn-blue" id="adminImportBtn">📤 Datei einspielen</button>
       <button class="btn btn-blue" id="adminEmployeesBtn">👥 Mitarbeiterverwaltung</button>
       <button class="btn btn-blue" id="adminFunctionsBtn">⚙ Funktionen</button>
+      <button class="btn btn-blue" id="adminYearBtn">📅 Jahreswechsel &amp; Ziele</button>
       <button class="btn btn-blue hidden" id="adminTrainerberichteBtn">🎓 Trainerbetreuung</button>
       <button class="btn btn-blue hidden" id="adminAuswertungAutoBtn">🔁 Automatische Auswertungen</button>
     </div>
@@ -2942,10 +2965,15 @@ const INITIAL_DATA={"latest":{"date":"2026-07-22","vortag":"2026-07-21","jahr":2
 let EMPLOYEES = [];
 const AT_GESAMT = "Österreich gesamt";
 const AT_KEY = "__AT__";
-const ZIEL_AT = 120000;      // Jahresziel (Österreich)
-const ZIEL_FIRMA = 109500;   // PLAN 2026 (Firmenvorgabe)
+// Jahresziele (Jahreswechsel 2026/27, Nutzervorgabe 01.01.2027): nicht
+// mehr fest, sondern je Jahr im Admin-Tool "📅 Jahreswechsel & Ziele"
+// (dashboard_kv "year_cfg"). applyYearGoals() setzt die Variablen unten für
+// das Jahr der letzten Einspielung (state.latest.jahr). LEGACY_AT_GOALS sind
+// die bis Ende 2026 fest hinterlegten Werte (Fallback für 2026).
+let ZIEL_AT = 120000;        // Jahresziel (Österreich)
+let ZIEL_FIRMA = 109500;     // PLAN (Firmenvorgabe)
 const Q4_ANTEIL = 0.29;      // Saisonalität: 71 % bis 30.9., 29 % der Jahresproduktion in Q4
-const AT_MONATSZIELE = {1:9867,2:8679,3:9284,4:8998,5:8998,6:8998,7:10175,8:9856,9:10318,10:10318,11:12452,12:12452}; // Persönliches Monatsziel Österreich gesamt (fest)
+let AT_MONATSZIELE = {1:9867,2:8679,3:9284,4:8998,5:8998,6:8998,7:10175,8:9856,9:10318,10:10318,11:12452,12:12452}; // Persönliches Monatsziel Österreich gesamt (fest)
 let PERS_JAHRESZIELE = {};
 // Miete-Jahresziel (Club.Weiss) - lt. Nutzervorgabe 18.08.2026: Österreich
 // gesamt 3.000 Verträge/Jahr, gleichmäßig auf die 4 Mitarbeiter mit
@@ -2953,7 +2981,19 @@ let PERS_JAHRESZIELE = {};
 // deckt sich mit dem Jahresziel aus Performance-Dialog-Ziel 3 "Mieten statt
 // Kaufen"). Szendi und Eitzinger haben keine Club.Weiss-Ziele (0 = "kein
 // Jahresziel hinterlegt", siehe renderGoals).
-const ZIEL_MIETE_AT = 3000;
+let ZIEL_MIETE_AT = 3000;
+const LEGACY_AT_GOALS = {prod:120000, plan:109500, miete:3000,
+  monthly:{1:9867,2:8679,3:9284,4:8998,5:8998,6:8998,7:10175,8:9856,9:10318,10:10318,11:12452,12:12452}};
+// Ziele je Mitarbeiter aus der Tabelle employees (Stand bis Ende 2026) -
+// Fallback, solange für ein Jahr keine Ziele im Admin-Tool hinterlegt sind.
+let LEGACY_EMP_GOALS = {};
+// Jahreswechsel-Einstellungen (dashboard_kv "year_cfg"):
+//  goals:   {"<Jahr>": {at:{prod,plan,miete,monthly:{1..12}}, emp:{"<Name>":{prod,miete,akq}}}}
+//  akq:     {mode:"auto"|"fixed", switchMd:"MM-TT", year}
+//           auto = Akquisestaffeln zeigen bis zum Umstellungstag (Standard
+//           01.02.) noch das Vorjahr (Januar-Einspielung = Stand Dezember)
+//  aktJahre:{"<Jahr>":[J-2,J-1,J]} FH-Anlagejahre für die Aktivierungsquote
+let yearCfg = {goals:{}, akq:{mode:"auto",switchMd:"02-01",year:null}, aktJahre:{}};
 let PERS_MIETEZIELE = {};
 // Monatsziel ist bewusst FLACH (3.000 ÷ 12 = 250, nicht saisonal Q4-
 // gewichtet wie ZIEL_AT) - siehe mieteShare/yearFrac() in renderGoals.
@@ -3739,9 +3779,7 @@ async function loadEmployeesAdmin(){
     <div data-id="${e.id}" style="display:flex;flex-direction:column;gap:6px;padding:9px 0;border-bottom:1px solid var(--line)">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <input class="em-name" value="${escapeHtml(e.name)}" placeholder="Name" style="flex:1;min-width:130px;font-weight:700;border:2px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit">
-        <input class="em-jz" type="number" value="${e.pers_jahresziel}" title="Jahresziel Produktion" style="width:110px;border:2px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit">
-        <input class="em-mz" type="number" value="${e.miete_jahresziel??""}" title="Miete-Jahresziel" style="width:110px;border:2px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit">
-        <input class="em-az" type="number" value="${e.akq_staffel_ziel}" title="Akquisestufen-Ziel" style="width:110px;border:2px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit">
+        ${!e.admin_only?`<button class="btn btn-ghost em-goals" style="padding:6px 10px;font-size:12px" title="Jahresziele je Jahr: Admin › Jahreswechsel &amp; Ziele">🎯 Ziele ${reportYear()}: ${fmt(PERS_JAHRESZIELE[e.name]||0)}</button>`:""}
         <span style="font-size:11px;color:${e.active?"var(--pos)":"var(--neg)"}">${e.active?"aktiv":"deaktiviert"}${e.admin_only?" · admin-only":""}</span>
         <button class="btn btn-ghost em-toggle" style="padding:6px 10px;font-size:12px">${e.active?"Deaktivieren":"Aktivieren"}</button>
         ${historyEnabled?`<button class="btn btn-ghost em-history" data-name="${escapeHtml(e.name)}" style="padding:6px 10px;font-size:12px">🕘 History</button>`:""}
@@ -3753,6 +3791,7 @@ async function loadEmployeesAdmin(){
     </div>
   `).join("") || "<p style='color:var(--muted)'>Keine Mitarbeiter.</p>";
   box.querySelectorAll(".em-history").forEach(b=>b.onclick=()=>openHistory("employee",b.dataset.name,b.dataset.name));
+  box.querySelectorAll(".em-goals").forEach(b=>b.onclick=()=>openYearModal());
   box.querySelectorAll(".em-goal").forEach(chk=>{
     chk.addEventListener("change",async e=>{
       const row=e.target.closest("[data-id]"), id=row.dataset.id;
@@ -4029,7 +4068,9 @@ async function renderAdminAuswertungAutoList(){
 // bereits geladenen Indizes (fhContactsBulkIndex/fhContactsAllIndex,
 // akpContactsIndex) statt eines eigenen Bulk-Requests.
 function karteileichenYearsSet(n){
-  const cy=new Date().getFullYear();
+  // Auswertungsjahr statt Kalenderjahr: im Jänner (vor der ersten
+  // Auswertung des neuen Jahres) sonst ein Jahr ohne jede Produktion dabei.
+  const cy=reportYear();
   const s=new Set();
   for(let i=0;i<n;i++) s.add(cy-i);
   return s;
@@ -4957,6 +4998,7 @@ async function loadEmployees(){
     AKQ_STAFFEL_ZIEL={"Anna Musterfrau":30,"Max Mustermann":30,"Jonas Demofeld":0,"Lisa Beispielhuber":0,"Tom Platzhalter":30,"Sarah Vorlage":30};
     AKQ_STAFFEL_ZIEL[AT_GESAMT]=Object.values(AKQ_STAFFEL_ZIEL).reduce((a,b)=>a+b,0);
     PERF_GOALS_BY_EMPLOYEE={"Anna Musterfrau":[1,2,3],"Max Mustermann":[1,2,3],"Sarah Vorlage":[1,2,3],"Tom Platzhalter":[1,2,3],"Lisa Beispielhuber":[1,4,5],"Jonas Demofeld":[1]};
+    LEGACY_EMP_GOALS={}; EMPLOYEES.forEach(e=>LEGACY_EMP_GOALS[e]={prod:PERS_JAHRESZIELE[e]||0,miete:PERS_MIETEZIELE[e]??null,akq:AKQ_STAFFEL_ZIEL[e]||0});
     EMP_NORM={}; EMPLOYEES.forEach(e=>EMP_NORM[normName(e)]=e);
     ADMIN_ONLY_EMPLOYEES=[];
     return;
@@ -4978,6 +5020,9 @@ async function loadEmployees(){
   }
   PERS_JAHRESZIELE[AT_GESAMT]=Object.values(PERS_JAHRESZIELE).reduce((a,b)=>a+b,0);
   AKQ_STAFFEL_ZIEL[AT_GESAMT]=Object.values(AKQ_STAFFEL_ZIEL).reduce((a,b)=>a+b,0);
+  LEGACY_EMP_GOALS={};
+  for(const e of real) LEGACY_EMP_GOALS[e.name]={prod:Number(e.pers_jahresziel)||0,miete:e.miete_jahresziel!=null?Number(e.miete_jahresziel):null,akq:Number(e.akq_staffel_ziel)||0};
+  try{ applyYearGoals(); }catch(e){ console.error("applyYearGoals:",e); }
   // Admin-only-Mitarbeiter (z.B. Sergej Eigenseer, Rolle Trainer) bekommen
   // bewusst KEINEN EMPLOYEES-/PERS_JAHRESZIELE-Eintrag (kein Dropdown/keine
   // Mitarbeiterseite für Tagesproduktion, Nutzervorgabe 08.09.2026), aber
@@ -5397,6 +5442,11 @@ function parseAuswertung(wb){
       lT:hcol(H,["Letzter Termin"],-1), lTh:hcol(H,["letztes Thema"],-1), lA:hcol(H,["letzte Aktivität"],-1),
       nT:hcol(H,["nächster Termin"],-1), nTh:hcol(H,["nächstes Thema"],-1), nA:hcol(H,["nächste Aktivität"],-1) };
     const newFmt=C.kP>-1;
+    // Jahreswechsel: die drei Spalten nach "FH Beginn Zusammenarbeit" heißen
+    // "Prod <Jahr>" (2026: 2024/2025/2026, ab 2027 voraussichtlich
+    // 2025/2026/2027) - Jahr aus der Überschrift lesen statt fest p2024-p2026.
+    const repY=+snap.jahr||new Date().getFullYear();
+    const prodCols=[1,2,3].map((k,i)=>{ const m=String(aq[qi][C.beginn+k]??"").match(/(20\d{2})/); return {col:C.beginn+k,y:m?+m[1]:repY-2+i}; });
     for(let i=qi+1;i<aq.length;i++){
       const r=aq[i]; if(!r||r[C.name]==null) continue;
       const glRaw=String(r[C.gl]||"").trim();
@@ -5408,7 +5458,7 @@ function parseAuswertung(wb){
         strasse:String(r[C.strasse]||"").trim(), plz:String(r[C.plz]||""), ort:String(r[C.ort]||"").trim(), tel:String(r[C.tel]||"").trim(),
         beginn, beginnJahr:beginn?parseInt(beginn.slice(0,4),10):null,
         glRaw, emp:matchEmployee(glRaw),
-        p2024:num(r[C.beginn+1]), p2025:num(r[C.beginn+2]), p2026:num(r[C.beginn+3]),
+        ...Object.fromEntries(prodCols.map(pc=>["p"+pc.y,num(r[pc.col])])),
         produzent:String(r[C.produzent]||"").trim().toUpperCase()==="JA", kw:num(r[C.kw]), besP, besT,
         besG:newFmt?besP+besT+(C.kD>-1?num(r[C.kD]):0):num(r[17]),
         letzterTermin:cellDate(C.lT>-1?r[C.lT]:null), letztesThema:optStr(C.lTh), letzteAktivitaet:optStr(C.lA),
@@ -5416,7 +5466,7 @@ function parseAuswertung(wb){
       const ex=akqMap.get(nr);
       if(ex){
         const earlierBeginn=(ex.beginn&&rec.beginn)?(ex.beginn<rec.beginn?ex.beginn:rec.beginn):(ex.beginn||rec.beginn);
-        akqMap.set(nr,{...ex, p2024:ex.p2024+rec.p2024, p2025:ex.p2025+rec.p2025, p2026:ex.p2026+rec.p2026,
+        akqMap.set(nr,{...ex, ...Object.fromEntries(prodCols.map(pc=>["p"+pc.y,(ex["p"+pc.y]||0)+(rec["p"+pc.y]||0)])),
           kw:ex.kw+rec.kw, besP:ex.besP+rec.besP, besT:ex.besT+rec.besT, besG:ex.besG+rec.besG,
           produzent:ex.produzent||rec.produzent, beginn:earlierBeginn,
           beginnJahr:earlierBeginn?parseInt(earlierBeginn.slice(0,4),10):null});
@@ -7304,7 +7354,7 @@ function perfGoal1Snapshot(emp,year,month){
     jahrIst=sumYearThroughMonthFromDaily(dm,year,month);
     monatIst=sumMonthFromDaily(dm,year,month);
   }
-  const jahrZiel=PERS_JAHRESZIELE[scopeEmp]||0;
+  const jahrZiel=empGoal(goalsFor(year),scopeEmp,"prod")||0;
   const monatZiel=goals[emp+"|"+year+"-"+String(month).padStart(2,"0")]||0;
   const result={year,month,jahr_ist:jahrIst,jahr_ziel:jahrZiel,monat_ist:monatIst,monat_ziel:monatZiel};
   // "Ergänzungen" (Nutzervorgabe 08.09.2026): Kandidaten IMMER live neu
@@ -7552,7 +7602,7 @@ function fhVjYtdThroughMonth(nr,year,month){
   }
   return any?sum:null;
 }
-const AKTIVIERUNGSQUOTE_JAHRE=[2024,2025,2026]; // fix lt. Zieldefinition, nicht automatisch rollierend
+// FH-Anlagejahre je Jahr siehe aktQuoteJahre() (Jahreswechsel 2026/27).
 // Findet in state.dailyAktivierungsquote[emp] (Tageshistorie der offiziellen
 // Quote aus dem Blatt "PO + AKQ", siehe parseAuswertung()/mergeSnapshot())
 // den letzten Eintrag INNERHALB des angefragten Berichtsmonats - i.d.R. exakt
@@ -7586,7 +7636,7 @@ function aktivierungsquoteFor(emp,year,month){
   const seen=new Set(); let angelegt=0,aktiv=0;
   for(const a of s.akq){
     if(a.emp!==emp) continue;
-    if(!AKTIVIERUNGSQUOTE_JAHRE.includes(a.beginnJahr)) continue;
+    if(!aktQuoteJahre(year).includes(a.beginnJahr)) continue;
     if(a.beginn&&a.beginn>cutoff) continue;
     if(seen.has(a.nr)) continue; seen.add(a.nr);
     angelegt++;
@@ -7618,7 +7668,7 @@ function perfGoal2Snapshot(emp,year,month){
   // in perfGoalSystemHtml(), siehe perfHochrechnungCls()) - bei älteren,
   // bereits abgeschickten Berichten fehlt das Feld im gespeicherten
   // Snapshot; perfHochrechnungCls() faengt das mit einem Fallback ab.
-  const result={year,month,staffeln_ist:staffeln.alle,staffeln_ziel:AKQ_STAFFEL_ZIEL[emp]||0,
+  const result={year,month,staffeln_ist:staffeln.alle,staffeln_ziel:akqZielFor(emp,year),
     aktivierung_angelegt:akt.angelegt,aktivierung_aktiv:akt.aktiv,aktivierung_quote:akt.quote,
     aktivierung_official:!!akt.official};
   if(perfErgEligible(2,emp)) result.erg={candidates:perfAkqOhneProdCandidates(emp,year),review:perfErgReviewRows(2,emp,year,month)};
@@ -7770,7 +7820,7 @@ function perfGoalSystemHtml(goalId,snap){
     const aq=snap.aktivierung_quote==null?null:snap.aktivierung_quote*100;
     return `<div class="ac-grid">
       <div><span class="ac-lbl">Akquisestufen ${snap.year}</span><div class="ac-val"><b class="${perfHochrechnungCls(snap.staffeln_ist,snap.staffeln_ziel,snap.year,snap.month)}">${fmt(snap.staffeln_ist)}</b> / ${snap.staffeln_ziel>0?fmt(snap.staffeln_ziel):"–"}${sp!=null?` (${sp.toFixed(1).replace(".",",")} %)`:""}</div></div>
-      <div><span class="ac-lbl">Aktivierungsquote (FH ${AKTIVIERUNGSQUOTE_JAHRE.join("/")})</span><div class="ac-val"><b class="${cls(aq,80)}">${pct(snap.aktivierung_quote)}</b> <span style="color:var(--muted);font-weight:600">Ziel mind. 80 % ${snap.aktivierung_official?"(lt. Auswertung \"PO + AKQ\")":`(${fmt(snap.aktivierung_aktiv)} von ${fmt(snap.aktivierung_angelegt)} FH mit mind. 1 Vertrag ${snap.year})`}</span></div></div>
+      <div><span class="ac-lbl">Aktivierungsquote (FH ${aktQuoteJahre(snap.year).join("/")})</span><div class="ac-val"><b class="${cls(aq,80)}">${pct(snap.aktivierung_quote)}</b> <span style="color:var(--muted);font-weight:600">Ziel mind. 80 % ${snap.aktivierung_official?"(lt. Auswertung \"PO + AKQ\")":`(${fmt(snap.aktivierung_aktiv)} von ${fmt(snap.aktivierung_angelegt)} FH mit mind. 1 Vertrag ${snap.year})`}</span></div></div>
     </div>`;
   }
   if(goalId===3){
@@ -8028,7 +8078,7 @@ function renderPerfZielStep(){
   $("perfBody").innerHTML=`
     <h4 style="margin:0 0 14px;color:var(--wg-navy)">Übergeordnetes Vertriebsziel Österreich</h4>
     <ul style="line-height:2;font-size:14px;padding-left:22px;margin:0 0 10px">
-      <li><b>Maximale Potenzialausschöpfung:</b> Neugeschäftsziel 2026 – 120.000 Verträge (brutto)</li>
+      <li><b>Maximale Potenzialausschöpfung:</b> Neugeschäftsziel ${perfReportYear||reportYear()} – ${fmt(goalsFor(perfReportYear||reportYear()).at.prod)} Verträge (brutto)</li>
       <li><b>Sicherstellung des weiteren Wachstums</b> durch Gewinnung neuer Vertriebspartner (mind. 120 Akquise-Stufen aus neuen Partnern seit 2024)</li>
       <li><b>Weiterentwicklung der bestehenden Vertriebspartner</b></li>
       <li><b>Leistungs- und Kosteneffizienz</b> sind die Basis unserer Vertriebsarbeit</li>
@@ -8710,6 +8760,9 @@ async function openPerfAdminModal(){
   $("perfDialogEnabledChk").checked=perfDialogEnabled;
   $("perfErgaenzungenEnabledChk").checked=perfErgaenzungenEnabled;
   await loadPerfActivePeriod();
+  // Jahreswechsel: im Jänner ist der freigeschaltete Berichtsmonat i.d.R. der
+  // Dezember des Vorjahres - Übersicht dann in diesem Jahr öffnen.
+  { const act=perfActivePeriod(); if(act&&act.year) perfAdminYear=act.year; }
   renderPerfActivePeriodUI();
   renderPerfAdminYearTabs();
   renderPerfKiMonthSel();
@@ -8762,9 +8815,10 @@ async function togglePerfErgaenzungenEnabled(){
   }
 }
 function renderPerfAdminYearTabs(){
-  // Nur das laufende Jahr - der Performance Dialog gibt es erst seit
-  // PERF_DIALOG_START_YEAR, frühere Jahre sind daher nicht relevant.
-  const years=[new Date().getFullYear()];
+  // Alle Jahre seit PERF_DIALOG_START_YEAR (Jahreswechsel 2026/27: vorher
+  // nur das laufende Kalenderjahr - die Berichte 2026 wären ab Jänner nicht
+  // mehr erreichbar gewesen).
+  const years=[]; for(let y=PERF_DIALOG_START_YEAR;y<=Math.max(new Date().getFullYear(),perfAdminYear);y++) years.push(y);
   $("perfAdminYearBtns").innerHTML=years.map(y=>`<button data-y="${y}" class="${y===perfAdminYear?"on":""}">${y}</button>`).join("");
   $("perfAdminYearBtns").querySelectorAll("button").forEach(b=>{
     b.onclick=async()=>{ perfAdminYear=+b.dataset.y; renderPerfAdminYearTabs(); renderPerfKiMonthSel(); await loadPerfAdminReports(); renderPerfAdminGrid(); };
@@ -9251,8 +9305,9 @@ async function loadAll(){
     "fh_search_enabled","akp_peer_compare_enabled","akp_daily_enabled","fh_daily_enabled","betreuungsliste_enabled","akq_overview_enabled","akq_overview_scope","gl_neu_enabled","gl_neu_scope","history_enabled","zielauswertung_enabled","mitarbeiter_profil_enabled","karteileichen_jahre","karteileichen_review_fh",
     "karteileichen_review_akp","deckungsgrad_enabled","deckungsgrad_visible_metrics",
     "emp_ranking_enabled","stornoquoten_enabled","miete_last_import","akq_import_notify_enabled",
-    "perf_ergaenzungen_enabled","akquisequote_at_enabled","neunwochen_all_enabled","trainerbetreuung_enabled"
+    "perf_ergaenzungen_enabled","akquisequote_at_enabled","neunwochen_all_enabled","trainerbetreuung_enabled","year_cfg"
   ]);
+  try{ const yc=kv["year_cfg"]; if(yc){ const p=JSON.parse(yc); yearCfg={goals:p.goals||{},akq:{mode:"auto",switchMd:"02-01",year:null,...(p.akq||{})},aktJahre:p.aktJahre||{}}; } }catch(e){}
   try{ const d=kv["wg-state"]; if(d){ const p=JSON.parse(d); if(p&&p.latest) state=p; } }catch(e){}
   try{ const g=kv["wg-goals"]; if(g) goals=JSON.parse(g); }catch(e){}
   perfDialogEnabled=kv["performance_dialog_enabled"]==="1";
@@ -9396,12 +9451,193 @@ function badge(diff,pct){
   return `<span class="badge ${c}">${diff>0?"▲":(diff<0?"▼":"■")} ${fmtSign(diff)}</span><span class="badge ${c}">${fmtPct(pct)}</span>`;
 }
 
+/* ---------- Jahreswechsel (Nutzervorgabe 01.01.2027) ---------- */
+function reportYear(){ const s=state.latest; return s&&s.jahr?+s.jahr:new Date().getFullYear(); }
+function todayLocalIso(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+// Monatsziele Österreich aus einem Jahresziel - gleiche Saisonkurve wie die
+// bisher fest hinterlegten Monatsziele (Anteile je Monat).
+function atMonthlyFromYear(prod){
+  const L=LEGACY_AT_GOALS.monthly, tot=Object.values(L).reduce((a,b)=>a+b,0), out={};
+  let sum=0; for(let m=1;m<=12;m++){ out[m]=Math.round(prod*L[m]/tot); sum+=out[m]; }
+  out[12]+=prod-sum; return out;
+}
+// Ziele eines Jahres: im Admin-Tool hinterlegt, sonst (bis einschließlich
+// 2026) die bisherigen festen Werte bzw. die Tabelle employees. Für ein neues
+// Jahr ohne hinterlegte Ziele werden die des letzten Jahres mit Zielen
+// angezeigt (src "fallback" -> Hinweis für Admins).
+function goalsFor(y){
+  y=+y; const g=yearCfg.goals&&yearCfg.goals[String(y)];
+  if(g){
+    const at={prod:+((g.at||{}).prod)||0,plan:+((g.at||{}).plan)||0,miete:+((g.at||{}).miete)||0,monthly:{}};
+    const gm=(g.at||{}).monthly||{}, hasM=Object.values(gm).some(v=>+v>0);
+    const auto=atMonthlyFromYear(at.prod);
+    for(let m=1;m<=12;m++) at.monthly[m]=hasM?(+gm[m]||0):auto[m];
+    return {y,src:"cfg",at,emp:g.emp||{}};
+  }
+  const prev=Object.keys(yearCfg.goals||{}).map(Number).filter(x=>x<y).sort((a,b)=>b-a)[0];
+  if(prev) return {...goalsFor(prev),y,src:"fallback",from:prev};
+  return {y,src:y<=2026?"legacy":"fallback",from:2026,at:{...LEGACY_AT_GOALS,monthly:{...LEGACY_AT_GOALS.monthly}},emp:JSON.parse(JSON.stringify(LEGACY_EMP_GOALS))};
+}
+function empGoal(g,emp,key){
+  if(emp===AT_GESAMT) return EMPLOYEES.reduce((s2,e)=>s2+(+((g.emp[e]||{})[key])||0),0);
+  const v=(g.emp[emp]||{})[key]; return v==null||v===""?null:+v;
+}
+function applyYearGoals(y){
+  const g=goalsFor(y||reportYear());
+  ZIEL_AT=g.at.prod; ZIEL_FIRMA=g.at.plan; ZIEL_MIETE_AT=g.at.miete; AT_MONATSZIELE=g.at.monthly;
+  PERS_JAHRESZIELE={}; PERS_MIETEZIELE={}; AKQ_STAFFEL_ZIEL={};
+  for(const e of EMPLOYEES){
+    const x=g.emp[e]||{};
+    PERS_JAHRESZIELE[e]=+x.prod||0;
+    if(x.miete!=null&&x.miete!=="") PERS_MIETEZIELE[e]=+x.miete;
+    AKQ_STAFFEL_ZIEL[e]=+x.akq||0;
+  }
+  PERS_JAHRESZIELE[AT_GESAMT]=Object.values(PERS_JAHRESZIELE).reduce((a,b)=>a+b,0);
+  AKQ_STAFFEL_ZIEL[AT_GESAMT]=Object.values(AKQ_STAFFEL_ZIEL).reduce((a,b)=>a+b,0);
+  return g;
+}
+// Jahr der Akquisestaffeln: automatisch bis zum Umstellungstag (Standard
+// 01.02.) noch das Vorjahr - die Akquise-Datei für Dezember kommt erst im
+// Jänner -, danach das laufende Jahr. Alternativ fest eingestellt.
+function akqJahr(){
+  const c=yearCfg.akq||{};
+  if(c.mode==="fixed"&&+c.year) return +c.year;
+  const md=/^\d{2}-\d{2}$/.test(c.switchMd||"")?c.switchMd:"02-01";
+  const t=todayLocalIso(), cal=+t.slice(0,4);
+  return t<cal+"-"+md?cal-1:cal;
+}
+function akqZielFor(emp,y){ const v=empGoal(goalsFor(y),emp,"akq"); return v||0; }
+// FH-Anlagejahre für Aktivierungs-/Akquisequote: bis 2026 fix 2024-2026
+// (Zieldefinition), danach je Jahr einstellbar, Standard die letzten 3 Jahre.
+function aktQuoteJahre(y){
+  y=+y; const c=yearCfg.aktJahre&&yearCfg.aktJahre[String(y)];
+  if(Array.isArray(c)&&c.length) return c.map(Number).filter(Boolean);
+  return y<=2026?[2024,2025,2026]:[y-2,y-1,y];
+}
+// Produktion eines AKQ-Eintrags in einem Jahr (Spalten "Prod <Jahr>" der
+// Tagesauswertung, siehe parseAuswertung -> a["p"+Jahr]).
+function akqProd(a,y){ return +(a&&a["p"+y])||0; }
+function akqProdYears(a){ return Object.keys(a||{}).filter(k=>/^p\d{4}$/.test(k)).map(k=>+k.slice(1)); }
+function akqProdSince(a,fromY){ return akqProdYears(a).filter(y=>!fromY||y>=fromY).reduce((s2,y)=>s2+akqProd(a,y),0); }
+
+function akqYearUiSync(){
+  const rep=reportYear(), ys=[rep-2,rep-1,rep];
+  const btns=[...document.querySelectorAll("#akqYearTabs button")].filter(b=>b.dataset.y!=="alle");
+  btns.forEach((b,i)=>{ if(i<3){ b.dataset.y=String(ys[i]); b.textContent=ys[i]; b.classList.remove("hidden"); } else b.classList.add("hidden"); });
+  if(akqJahrFilter!=="alle"&&!ys.includes(+akqJahrFilter)){ akqJahrFilter="alle"; document.querySelectorAll("#akqYearTabs button").forEach(b=>b.classList.toggle("on",b.dataset.y==="alle")); }
+}
+let yearSel=null, yearDraft=null;
+function openYearModal(){
+  if(myRole!=="admin"){ toast("Nur für Admins."); return; }
+  const rep=reportYear(), cal=new Date().getFullYear();
+  if(yearSel==null) yearSel=Math.max(rep,cal);
+  $("yearModal").classList.remove("hidden");
+  renderYearModal();
+}
+function yearDraftFor(y){
+  const g=goalsFor(y);
+  const d={at:{prod:g.at.prod,plan:g.at.plan,miete:g.at.miete,monthly:{...g.at.monthly}},emp:{}};
+  for(const e of EMPLOYEES){ const x=g.emp[e]||{}; d.emp[e]={prod:+x.prod||0,miete:x.miete==null||x.miete===""?"":+x.miete,akq:+x.akq||0}; }
+  return {d,src:g.src,from:g.from};
+}
+function renderYearModal(){
+  const rep=reportYear(), cal=new Date().getFullYear(), y=yearSel;
+  const years=[...new Set([rep-1,rep,rep+1,cal-1,cal,cal+1])].sort();
+  const {d,src,from}=yearDraftFor(y); yearDraft=d;
+  const has=yy=>!!(yearCfg.goals&&yearCfg.goals[String(yy)]);
+  const AY=akqJahr(), c=yearCfg.akq||{};
+  const md=/^\d{2}-\d{2}$/.test(c.switchMd||"")?c.switchMd:"02-01";
+  const aj=aktQuoteJahre(y);
+  const inp=(cls,v,attrs)=>`<input type="number" min="0" step="1" class="yr-in ${cls}" value="${v??""}" ${attrs||""}>`;
+  const s0=state.latest;
+  $("yearBody").innerHTML=`
+    <div class="yr-box">
+      <div style="font-weight:800;color:var(--wg-navy);margin-bottom:6px">Stand Jahreswechsel</div>
+      <div class="yr-st">📊 Auswertungsjahr laut letzter Einspielung: <b>${rep}</b>${s0&&s0.vortag?` (Stand ${fmtDate(s0.vortag)})`:""} – Vorjahr (VJ) in allen Auswertungen: <b>${rep-1}</b>. Das neue Jahr beginnt automatisch mit der ersten Auswertung des neuen Jahres.</div>
+      <div class="yr-st">🏅 Akquisestaffeln werden derzeit für <b>${AY}</b> angezeigt.</div>
+      ${years.filter(yy=>yy>=rep&&yy<=Math.max(rep,cal)).map(yy=>`<div class="yr-st">${has(yy)?"✅":"⚠️"} Ziele ${yy}: ${has(yy)?"hinterlegt":yy<=2026?"bisherige feste Ziele (employees)":"<b style='color:var(--neg)'>noch nicht hinterlegt</b> – bis dahin werden die Ziele "+(goalsFor(yy).from||"des Vorjahres")+" angezeigt"}</div>`).join("")}
+    </div>
+
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0 6px">
+      <b style="color:var(--wg-navy);font-size:15px">🎯 Ziele für</b>
+      <select id="yrYear" style="padding:6px 10px;font-weight:800">${years.map(yy=>`<option${yy===y?" selected":""}>${yy}</option>`).join("")}</select>
+      ${src!=="cfg"?`<span style="font-size:12px;color:var(--muted)">Vorbelegt mit den Zielen ${from||"bisher"} – mit „Speichern“ für ${y} übernehmen.</span>`:`<span style="font-size:12px;color:var(--pos);font-weight:700">✓ für ${y} gespeichert</span>`}
+      <button class="btn btn-ghost" id="yrCopyPrev" style="padding:4px 10px;font-size:12px">Werte aus ${y-1} übernehmen</button>
+    </div>
+
+    <div style="font-weight:800;color:var(--wg-navy);margin:8px 0 4px">🇦🇹 Österreich gesamt</div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
+      <label style="font-size:12px;color:var(--muted);font-weight:700">Jahresziel Produktion<br>${inp("yr-at-prod",d.at.prod)}</label>
+      <label style="font-size:12px;color:var(--muted);font-weight:700">PLAN (Firmenvorgabe)<br>${inp("yr-at-plan",d.at.plan)}</label>
+      <label style="font-size:12px;color:var(--muted);font-weight:700">Club.Weiss (Miete) Österreich<br>${inp("yr-at-miete",d.at.miete)}</label>
+    </div>
+    <div style="font-size:12px;color:var(--muted);font-weight:700;margin:10px 0 4px">Monatsziele Österreich <button class="btn btn-ghost" id="yrMonthAuto" style="padding:2px 8px;font-size:11px;margin-left:6px">aus Jahresziel verteilen (Saisonkurve)</button></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${[1,2,3,4,5,6,7,8,9,10,11,12].map(m=>`<label style="font-size:11px;color:var(--muted);font-weight:700;text-align:center">${MONATE[m-1].slice(0,3)}<br><input type="number" min="0" step="1" class="yr-in yr-m" data-m="${m}" value="${d.at.monthly[m]??""}" style="width:76px"></label>`).join("")}</div>
+    <div id="yrMonthSum" style="font-size:12px;margin-top:4px"></div>
+
+    <div style="font-weight:800;color:var(--wg-navy);margin:16px 0 4px">👥 Je Mitarbeiter</div>
+    <div style="overflow-x:auto"><table class="yr"><thead><tr><th>Mitarbeiter</th><th>Jahresziel Produktion</th><th>Club.Weiss-Ziel<br><span style="font-weight:600">(leer = kein Ziel)</span></th><th>Akquisestaffeln-Ziel</th></tr></thead><tbody>
+      ${EMPLOYEES.map(e=>`<tr data-emp="${escapeHtml(e)}"><td><b>${escapeHtml(e)}</b></td><td>${inp("yr-e-prod",d.emp[e].prod)}</td><td>${inp("yr-e-miete",d.emp[e].miete)}</td><td>${inp("yr-e-akq",d.emp[e].akq)}</td></tr>`).join("")}
+      <tr id="yrSumRow" style="font-weight:800"><td>Summe</td><td></td><td></td><td></td></tr>
+    </tbody></table></div>
+
+    <div style="font-weight:800;color:var(--wg-navy);margin:16px 0 4px">📈 Aktivierungs-/Akquisequote ${y}: FH-Anlagejahre</div>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${[0,1,2].map(i=>`<input type="number" class="yr-in yr-aj" value="${aj[i]??""}" style="width:80px">`).join("")}<span style="font-size:12px;color:var(--muted)">Standard: die letzten drei Jahre (${y-2}/${y-1}/${y}); 2026 fix 2024/2025/2026 lt. Zieldefinition.</span></div>
+
+    <div style="display:flex;gap:8px;margin:14px 0 4px"><button class="btn btn-blue" id="yrSave">💾 Ziele ${y} speichern</button><span class="error" id="yrHint" style="align-self:center"></span></div>
+
+    <div class="yr-box" style="margin-top:18px">
+      <div style="font-weight:800;color:var(--wg-navy);margin-bottom:6px">🏅 Akquisestaffeln – Umstellung aufs neue Jahr</div>
+      <label class="yr-st"><input type="radio" name="yrAkqMode" value="auto"${c.mode!=="fixed"?" checked":""}> automatisch: bis zum <input id="yrAkqMd" value="${md.slice(3,5)}.${md.slice(0,2)}." style="width:70px;border:2px solid var(--line);border-radius:8px;padding:4px 6px;font:inherit;text-align:center"> noch das Vorjahr anzeigen (Standard 01.02. – die Akquise-Einspielung für Dezember kommt im Jänner), danach das laufende Jahr</label>
+      <label class="yr-st"><input type="radio" name="yrAkqMode" value="fixed"${c.mode==="fixed"?" checked":""}> fest auf Jahr <select id="yrAkqYear" style="padding:4px 8px;font-weight:700">${[cal-1,cal,cal+1].map(yy=>`<option${(+c.year||AY)===yy?" selected":""}>${yy}</option>`).join("")}</select></label>
+      <div class="yr-st" style="color:var(--muted)">Gilt für die Kachel „Akquisestaffeln“, die Staffel-Liste und „Akquise ohne Produktion“. Aktuell angezeigt: <b>${AY}</b>.</div>
+      <button class="btn btn-blue" id="yrAkqSave" style="margin-top:6px">💾 Akquise-Einstellung speichern</button>
+    </div>`;
+  const sums=()=>{
+    const ms=[...document.querySelectorAll("#yearModal .yr-m")].reduce((a,i)=>a+(+i.value||0),0), jp=+document.querySelector("#yearModal .yr-at-prod").value||0;
+    $("yrMonthSum").innerHTML=`Summe Monatsziele <b>${fmt(ms)}</b>`+(Math.abs(ms-jp)>0?` <span style="color:var(--neg)">(Jahresziel ${fmt(jp)})</span>`:` <span style="color:var(--pos)">✓ = Jahresziel</span>`);
+    const col=(cls)=>[...document.querySelectorAll("#yearModal ."+cls)].reduce((a,i)=>a+(+i.value||0),0);
+    const r=$("yrSumRow").children; r[1].textContent=fmt(col("yr-e-prod")); r[2].textContent=fmt(col("yr-e-miete")); r[3].textContent=fmt(col("yr-e-akq"));
+  };
+  document.querySelectorAll("#yearModal .yr-in").forEach(i=>i.oninput=sums); sums();
+  $("yrYear").onchange=()=>{ yearSel=+$("yrYear").value; renderYearModal(); };
+  $("yrCopyPrev").onclick=()=>{ const {d:pd}=yearDraftFor(y-1);
+    document.querySelector("#yearModal .yr-at-prod").value=pd.at.prod; document.querySelector("#yearModal .yr-at-plan").value=pd.at.plan; document.querySelector("#yearModal .yr-at-miete").value=pd.at.miete;
+    document.querySelectorAll("#yearModal .yr-m").forEach(i=>i.value=pd.at.monthly[i.dataset.m]??"");
+    document.querySelectorAll("#yearModal tr[data-emp]").forEach(tr=>{ const x=pd.emp[tr.dataset.emp]||{}; tr.querySelector(".yr-e-prod").value=x.prod??0; tr.querySelector(".yr-e-miete").value=x.miete??""; tr.querySelector(".yr-e-akq").value=x.akq??0; });
+    sums(); toast("Werte aus "+(y-1)+" übernommen – noch nicht gespeichert"); };
+  $("yrMonthAuto").onclick=()=>{ const jp=+document.querySelector("#yearModal .yr-at-prod").value||0; const mm=atMonthlyFromYear(jp); document.querySelectorAll("#yearModal .yr-m").forEach(i=>i.value=mm[i.dataset.m]); sums(); };
+  $("yrSave").onclick=async()=>{
+    const num0=v=>v===""||v==null?null:Math.max(0,Math.round(+v));
+    const g={at:{prod:num0(document.querySelector("#yearModal .yr-at-prod").value)||0,plan:num0(document.querySelector("#yearModal .yr-at-plan").value)||0,miete:num0(document.querySelector("#yearModal .yr-at-miete").value)||0,monthly:{}},emp:{}};
+    document.querySelectorAll("#yearModal .yr-m").forEach(i=>{ g.at.monthly[i.dataset.m]=num0(i.value)||0; });
+    document.querySelectorAll("#yearModal tr[data-emp]").forEach(tr=>{ g.emp[tr.dataset.emp]={prod:num0(tr.querySelector(".yr-e-prod").value)||0,miete:num0(tr.querySelector(".yr-e-miete").value),akq:num0(tr.querySelector(".yr-e-akq").value)||0}; });
+    if(!(g.at.prod>0)){ $("yrHint").textContent="Bitte das Jahresziel Österreich eingeben."; return; }
+    const aj2=[...document.querySelectorAll("#yearModal .yr-aj")].map(i=>+i.value).filter(v=>v>2000&&v<2100);
+    const next={...yearCfg,goals:{...yearCfg.goals,[String(y)]:g},aktJahre:{...yearCfg.aktJahre}};
+    if(aj2.length) next.aktJahre[String(y)]=[...new Set(aj2)].sort(); else delete next.aktJahre[String(y)];
+    try{ await stSet("year_cfg",JSON.stringify(next)); yearCfg=next; $("yrHint").textContent=""; toast("Ziele "+y+" gespeichert ✓"); applyYearGoals(); render(); renderYearModal(); }
+    catch(e){ $("yrHint").textContent="Speichern fehlgeschlagen: "+(e.message||e); }
+  };
+  $("yrAkqSave").onclick=async()=>{
+    const mode=(document.querySelector('input[name="yrAkqMode"]:checked')||{}).value||"auto";
+    const mm=String($("yrAkqMd").value||"").match(/^(\d{1,2})\.(\d{1,2})\.?$/);
+    if(mode==="auto"&&!mm){ toast("Bitte den Umstellungstag als TT.MM. eingeben."); return; }
+    const akq={mode,switchMd:mm?String(mm[2]).padStart(2,"0")+"-"+String(mm[1]).padStart(2,"0"):"02-01",year:mode==="fixed"?+$("yrAkqYear").value:null};
+    const next={...yearCfg,akq};
+    try{ await stSet("year_cfg",JSON.stringify(next)); yearCfg=next; toast("Akquise-Einstellung gespeichert ✓ – angezeigt wird jetzt "+akqJahr()); render(); renderYearModal(); }
+    catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
+  };
+}
+
 function render(){
   historyUiSync();
   const has=hasData();
   $("emptyState").classList.toggle("hidden",has);
   $("dash").classList.toggle("hidden",!has);
   if(!has){ $("datenstand").innerHTML=""; return; }
+  try{ applyYearGoals(); }catch(e){ console.error("applyYearGoals:",e); }
+  try{ akqYearUiSync(); }catch(e){}
   const s=state.latest;
   $("datenstand").innerHTML=`Auswertung vom <b>${fmtDate(s.date)}</b> · Produktionsstand (Vortag): <b>${fmtDate(s.vortag)}</b> · Ansicht: <b>${currentEmp}</b>`;
   $("secKpiWho").textContent="– "+currentEmp;
@@ -9757,7 +9993,7 @@ function renderGoals(){
 // FH erstmals als Akquise-Fachhändler aktiv geworden) als Teilmenge davon.
 function akqStaffelnInJahr(){
   const s=state.latest; if(!s) return {alle:0,erst:0};
-  const yy=String(s.jahr).slice(2);
+  const yy=String(akqJahr()).slice(2);
   let alle=0, erst=0;
   for(const [fhNr,rec] of Object.entries(fhAkqIndex)){
     const fh=s.fh[fhNr];
@@ -9884,7 +10120,8 @@ function renderEmpRanking(){
 function renderAkqStaffelBar(){
   const box=$("akqStaffelBar"); if(!box) return;
   const s=state.latest; if(!s){ box.innerHTML=""; return; }
-  const ziel=AKQ_STAFFEL_ZIEL[currentEmp]||0;
+  const AY=akqJahr();
+  const ziel=akqZielFor(currentEmp,AY);
   const {alle:reached,erst:erststaffeln}=akqStaffelnInJahr();
   const pct=ziel>0?reached/ziel*100:null;
   const good=pct!=null?pct>=100:true;
@@ -9893,7 +10130,9 @@ function renderAkqStaffelBar(){
   // Stand nur gegen das VOLLE Jahresziel zu vergleichen. Sonst zeigt der
   // Balken fast das ganze Jahr über Rot, obwohl man voll im (saisonalen)
   // Plan liegt - Nutzervorgabe 04.09.2026.
-  const share=seasonShare(s.vortag,s.jahr);
+  // Akquise-Jahr vor dem Auswertungsjahr (Jänner, siehe akqJahr()) = Jahr
+  // abgeschlossen, keine Hochrechnung mehr.
+  const share=AY<+s.jahr?1:Math.min(1,seasonShare(s.vortag,AY));
   const hrReached=share>0?reached/share:reached;
   const hp=ziel>0?hrReached/ziel*100:null;
   const hGood=hp!=null?hp>=100:true;
@@ -9905,7 +10144,7 @@ function renderAkqStaffelBar(){
   const width=pct!=null?Math.min(pct,100):(reached>0?100:0);
   box.innerHTML=`<div class="akq-bar">
     <div class="akq-bar-top">
-      <button type="button" class="akq-bar-title" id="akqStaffelnDetailBtn" title="Gesamtliste öffnen">🏅 Akquisestaffeln ${s.jahr}</button>
+      <button type="button" class="akq-bar-title" id="akqStaffelnDetailBtn" title="Gesamtliste öffnen">🏅 Akquisestaffeln ${AY}</button>
       <div class="akq-bar-num"><b>${fmt(reached)}</b><span class="akq-bar-of"> / ${ziel>0?fmt(ziel):"–"}</span>
         ${pct!=null?`<span class="akq-bar-pct" style="color:${col}">${pct.toFixed(0)} %</span>`:""}</div>
     </div>
@@ -9940,10 +10179,11 @@ function aktivierungsquoteLive(emp){
 function akquisequoteAtGesamt(){
   const s=state.latest; if(!s||!s.akq) return null;
   let angelegt=0,aktiv=0;
+  const jj=aktQuoteJahre(reportYear());
   for(const a of s.akq){
-    if(!AKTIVIERUNGSQUOTE_JAHRE.includes(a.beginnJahr)) continue;
+    if(!jj.includes(a.beginnJahr)) continue;
     angelegt++;
-    if(((a.p2024||0)+(a.p2025||0)+(a.p2026||0))>0) aktiv++;
+    if(akqProdSince(a,Math.min(...jj))>0) aktiv++;
   }
   return {angelegt,aktiv,quote:angelegt>0?aktiv/angelegt:null};
 }
@@ -9960,10 +10200,10 @@ function renderAktivierungsquoteBar(){
     const pct=r.quote*100, good=pct>=80;
     box.innerHTML=`<div class="akq-bar">
       <div class="akq-bar-top">
-        <span style="font-size:12.5px;font-weight:800;color:var(--wg-navy)">🎯 Akquisequote (FH ${AKTIVIERUNGSQUOTE_JAHRE.join("/")})</span>
+        <span style="font-size:12.5px;font-weight:800;color:var(--wg-navy)">🎯 Akquisequote (FH ${aktQuoteJahre(reportYear()).join("/")})</span>
         <div class="akq-bar-num"><span class="akq-bar-pct" style="color:${good?"var(--pos)":"var(--neg)"}">${pct.toFixed(1).replace(".",",")} %</span></div>
       </div>
-      <span class="akq-bar-sub">Österreich gesamt · ${fmt(r.aktiv)} von ${fmt(r.angelegt)} angelegten FH mit Produktion (egal wann, 2024-2026)</span>
+      <span class="akq-bar-sub">Österreich gesamt · ${fmt(r.aktiv)} von ${fmt(r.angelegt)} angelegten FH mit Produktion (egal wann, ${Math.min(...aktQuoteJahre(reportYear()))}-${reportYear()})</span>
       <div class="akq-bar-track"><div class="akq-bar-fill" style="width:${Math.min(pct,100)}%;background:${good?"var(--pos)":"var(--neg)"}"></div></div>
     </div>`;
     return;
@@ -9973,7 +10213,7 @@ function renderAktivierungsquoteBar(){
   const pct=live.quote*100, good=pct>=80;
   box.innerHTML=`<div class="akq-bar">
     <div class="akq-bar-top">
-      <span style="font-size:12.5px;font-weight:800;color:var(--wg-navy)">🎯 Aktivierungsquote (FH ${AKTIVIERUNGSQUOTE_JAHRE.join("/")})</span>
+      <span style="font-size:12.5px;font-weight:800;color:var(--wg-navy)">🎯 Aktivierungsquote (FH ${aktQuoteJahre(reportYear()).join("/")})</span>
       <div class="akq-bar-num"><span class="akq-bar-pct" style="color:${good?"var(--pos)":"var(--neg)"}">${pct.toFixed(1).replace(".",",")} %</span></div>
     </div>
     <span class="akq-bar-sub">${escapeHtml(currentEmp)} · Ziel mind. 80 % · lt. Auswertung "PO + AKQ" · Stand: ${fmtDate(live.date)}</span>
@@ -10220,10 +10460,10 @@ function renderObs(){
     });
   // Akquisekunden ohne einzigen Besuch in 2026 (Spalten P+Q = 0)
   (state.latest.akq||[]).filter(a=>(currentEmp===AT_GESAMT||a.emp===currentEmp)&&(a.besP||0)===0&&(a.besT||0)===0)
-    .sort((a,b)=>b.p2026-a.p2026)
-    .forEach(a=>items.push({f:{name:a.name,nr:a.nr,ort:a.ort,emp:a.emp,gl:a.glRaw},type:"down",prio:2,cat:"akqbesuch",sev:a.p2026,ic:"📞",layout:"akq",
+    .sort((a,b)=>akqProd(b,reportYear())-akqProd(a,reportYear()))
+    .forEach(a=>items.push({f:{name:a.name,nr:a.nr,ort:a.ort,emp:a.emp,gl:a.glRaw},type:"down",prio:2,cat:"akqbesuch",sev:akqProd(a,reportYear()),ic:"📞",layout:"akq",
       sub:`${a.emp||a.glRaw||"– ohne Betreuer –"} · AKQ ohne Besuch ${s.jahr}`,
-      txt:`Jahresproduktion: <b>${fmt(a.p2026)}</b> Verträge`}));
+      txt:`Jahresproduktion: <b>${fmt(akqProd(a,reportYear()))}</b> Verträge`}));
   // Fachhändler aus der Akquisestaffelliste (AKQ_OHNE_ZUORDNUNG_GL, siehe
   // oben) mit mind. 10 Punkten - wird bewusst in JEDER Ansicht (auch bei
   // einzelnen Mitarbeitern, nicht nur "Österreich gesamt") vollständig
@@ -16464,7 +16704,7 @@ function renderAKQ(){
   }else{
     $("akqWho").textContent=currentEmp+" · nach Produktion "+s.jahr+(akqJahrFilter==="alle"?"":" · Akquise "+akqJahrFilter);
     rows=rows.filter(a=>akqJahrFilter==="alle"||a.beginnJahr===+akqJahrFilter)
-      .sort((a,b)=>b.p2026-a.p2026||b.kw-a.kw).slice(0,20);
+      .sort((a,b)=>akqProd(b,s.jahr)-akqProd(a,s.jahr)||b.kw-a.kw).slice(0,20);
   }
   if(!rows.length){ $("akqList").innerHTML=`<div class="empty-note">Keine Akquisekunden für diese Ansicht in der AKQ-Liste.</div>`; return; }
   // Flexbox-Zeilen (.akp-row, wie beim Top&Flop-AKP-Panel) statt einer
@@ -16477,17 +16717,17 @@ function renderAKQ(){
       <div class="med" style="background:#EAF3F9;color:var(--wg-navy)">${i+1}</div>
       <div class="info"><b><button type="button" class="fh-name-link" data-fh-nr="${escapeHtml(r.nr||"")}">${escapeHtml(r.name)}</button></b>
         <span>${escapeHtml(r.nr)} · ${escapeHtml(r.ort)}${showGL?" · "+escapeHtml(r.emp||r.glRaw||"–"):""}${r.produzent?"":" · <span style='color:var(--neg)'>kein Produzent</span>"}</span></div>
-      <div class="val"><span class="val-num">${fmt(r.p2026)}</span>${vt>0?`<span class="pill pos">+${fmt(vt)}</span>`:`<span class="pill neu">0</span>`}</div>
+      <div class="val"><span class="val-num">${fmt(akqProd(r,s.jahr))}</span>${vt>0?`<span class="pill pos">+${fmt(vt)}</span>`:`<span class="pill neu">0</span>`}</div>
     </div>`;}).join("");
     return;
   }
-  const max=Math.max(rows[0].p2026,1);
+  const max=Math.max(akqProd(rows[0],s.jahr),1);
   $("akqList").innerHTML=rows.map((r,i)=>`<div class="akp-row">
       <div class="med" style="background:#EAF3F9;color:var(--wg-navy)">${i+1}</div>
       <div class="info"><b><button type="button" class="fh-name-link" data-fh-nr="${escapeHtml(r.nr||"")}">${escapeHtml(r.name)}</button></b>
         <span>${escapeHtml(r.nr)} · ${escapeHtml(r.ort)}${showGL?" · "+escapeHtml(r.emp||r.glRaw||"–"):""}${r.produzent?"":" · <span style='color:var(--neg)'>kein Produzent</span>"}</span>
-        <div class="bar" style="height:5px;margin-top:4px"><div class="fill" style="width:${r.p2026/max*100}%;background:var(--wg-blue)"></div></div></div>
-      <div class="val"><span class="val-num">${fmt(r.p2026)}</span>${r.kw>0?`<span class="pill pos">+${fmt(r.kw)}</span>`:`<span class="pill neu">0</span>`}</div>
+        <div class="bar" style="height:5px;margin-top:4px"><div class="fill" style="width:${akqProd(r,s.jahr)/max*100}%;background:var(--wg-blue)"></div></div></div>
+      <div class="val"><span class="val-num">${fmt(akqProd(r,s.jahr))}</span>${r.kw>0?`<span class="pill pos">+${fmt(r.kw)}</span>`:`<span class="pill neu">0</span>`}</div>
     </div>`).join("");
 }
 
@@ -16620,10 +16860,12 @@ function renderSparten(){
 /* Akquise ohne Produktion 2026: Kontaktliste zum Nachtelefonieren */
 function renderAkqOhneProd(){
   const s=state.latest, showGL=currentEmp===AT_GESAMT;
-  const rows=(s.akq||[]).filter(a=>(currentEmp===AT_GESAMT||a.emp===currentEmp)&&(a.p2026||0)===0)
+  const AY=akqJahr();
+  if($("akqOpYear")) $("akqOpYear").textContent=AY;
+  const rows=(s.akq||[]).filter(a=>(currentEmp===AT_GESAMT||a.emp===currentEmp)&&akqProd(a,AY)===0)
     .sort((a,b)=>(b.beginn||"").localeCompare(a.beginn||""));
   $("akqOpWho").textContent=`${rows.length} Händler · ${currentEmp}`;
-  if(!rows.length){ $("akqOpBody").innerHTML=`<div class="empty-note">Alle Akquisekunden dieser Ansicht haben ${s.jahr} bereits produziert. 🎉</div>`; return; }
+  if(!rows.length){ $("akqOpBody").innerHTML=`<div class="empty-note">Alle Akquisekunden dieser Ansicht haben ${AY} bereits produziert. 🎉</div>`; return; }
   $("akqOpBody").innerHTML=`<table class="akqop-table"><thead><tr><th>Händler${showGL?" / Betreuer":""}</th><th>Adresse</th><th>Beginn</th><th>Telefon</th></tr></thead><tbody>`+
     rows.map(a=>`<tr>
       <td class="akqop-name c-name"><b title="${escapeHtml(a.name)}"><button type="button" class="fh-name-link" data-fh-nr="${escapeHtml(a.nr||"")}">${escapeHtml(a.name)}</button></b><span class="betr">${escapeHtml(a.nr)}${showGL?" · "+escapeHtml(a.emp||a.glRaw||"–"):""}</span></td>
@@ -16645,7 +16887,7 @@ function renderNeunWochen(){
       // "Erledigt"-Kriterium (5+ Termine ODER 20+ Verträge) ist die logische
       // Umkehrung des bisherigen ⚠️-Kritisch-Kriteriums (<5 Termine UND <20
       // Verträge) - wer das nicht mehr ist, gilt automatisch als fertig.
-      const done=termine>=5||(a.p2026||0)>=20;
+      const done=termine>=5||akqProdSince(a,a.beginnJahr)>=20;
       return {...a,termine,resttage:Math.max(0,63-tageSeitBeginn),warn:!done,done};
     })
     .sort((a,b)=>(b.warn?1:0)-(a.warn?1:0)||(a.beginn||"").localeCompare(b.beginn||""));
@@ -16668,7 +16910,7 @@ function renderNeunWochen(){
       <td class="r c-main" data-label="Resttage" style="font-weight:800;${a.resttage<=14?"color:var(--neg)":""}">${a.resttage}</td>
       <td data-label="Beginn">${fmtDate(a.beginn).slice(0,6)}<span class="c-yr">${fmtDate(a.beginn).slice(6)}</span></td>
       <td class="r" data-label="Termine" style="font-weight:800;${a.termine<5?"color:var(--neg)":""}">${fmt(a.termine)} <span class="betr">(${fmt(a.besP)} p. / ${fmt(a.besT)} t. / ${fmt(a.besG)} g.)</span></td>
-      <td class="r" data-label="Prod." style="font-weight:800;${(a.p2026||0)<20?"color:var(--neg)":""}">${fmt(a.p2026)}</td>
+      <td class="r" data-label="Prod." style="font-weight:800;${akqProdSince(a,a.beginnJahr)<20?"color:var(--neg)":""}">${fmt(akqProdSince(a,a.beginnJahr))}</td>
     </tr>`).join("")+`</tbody></table>
     <div class="mix-sub" style="margin-top:6px">Resttage = 63 minus Tage seit Beginn · ⚠️ = weniger als 5 Termine (persönlich + telefonisch) UND weniger als 20 Verträge</div>`;
 }
@@ -16686,7 +16928,7 @@ function neunWochenAllRows(){
     .map(a=>{
       const tageSeitBeginn=Math.round((parseISO(s.vortag)-parseISO(a.beginn))/86400000);
       const termine=(a.besP||0)+(a.besT||0);
-      const prod=a.p2026||0;
+      const prod=akqProdSince(a,a.beginnJahr);
       let kategorie;
       if(prod>=20) kategorie="produktion";
       else if(termine>=6) kategorie="abgeschlossen";
@@ -16924,7 +17166,7 @@ function openGoalModal(force){
   $("gmInput").value=g||"";
   const me=glRow(currentEmp);
   $("gmHint").textContent=currentEmp===AT_GESAMT
-    ?`Vorschlag: ${fmt(Math.round(ZIEL_AT/12))} (= Österreichziel 120.000 ÷ 12) · aktueller Monat: ${fmt(me.monat)}`
+    ?`Vorschlag: ${fmt(Math.round(ZIEL_AT/12))} (= Österreichziel ${fmt(ZIEL_AT)} ÷ 12) · aktueller Monat: ${fmt(me.monat)}`
     :`Zur Orientierung: aktueller Monat ${fmt(me.monat)} · Vorjahresmonat ${fmt(me.monatVJ)}`;
   $("goalModal").classList.remove("hidden");
   setTimeout(()=>$("gmInput").focus(),50);
@@ -19786,6 +20028,8 @@ $("adminImportChooseProfiTraining").onclick=()=>{ $("adminImportChoiceModal").cl
 // Admin-Panel, Nutzervorgabe 01.09.2026).
 $("adminEmployeesBtn").onclick=()=>{ $("adminEmployeesModal").classList.remove("hidden"); loadEmployeesAdmin(); };
 $("adminFunctionsBtn").onclick=()=>$("adminFunctionsModal").classList.remove("hidden");
+$("adminYearBtn").onclick=()=>openYearModal();
+$("yearClose").onclick=()=>$("yearModal").classList.add("hidden");
 $("adminFunctionsClose").onclick=()=>$("adminFunctionsModal").classList.add("hidden");
 $("adminTrainerberichteBtn").onclick=()=>{ $("adminTrainerberichteModal").classList.remove("hidden"); renderAdminTrainerberichteList(); };
 $("adminTrainerberichteClose").onclick=()=>$("adminTrainerberichteModal").classList.add("hidden");
