@@ -9500,6 +9500,9 @@ function goalsFor(y){
     const gm=(g.at||{}).monthly||{}, hasM=Object.values(gm).some(v=>+v>0);
     const auto=atMonthlyFromYear(at.prod);
     for(let m=1;m<=12;m++) at.monthly[m]=hasM?(+gm[m]||0):auto[m];
+    // PLAN-Monatsziele (Firmenvorgabe): leer = wie bisher aus der Tagesauswertung
+    const pm=(g.at||{}).planMonthly||{}; at.planMonthly={};
+    for(let m=1;m<=12;m++) at.planMonthly[m]=+pm[m]>0?+pm[m]:null;
     return {y,src:"cfg",at,emp:g.emp||{}};
   }
   const prev=Object.keys(yearCfg.goals||{}).map(Number).filter(x=>x<y).sort((a,b)=>b-a)[0];
@@ -9567,7 +9570,7 @@ function openYearModal(){
 }
 function yearDraftFor(y){
   const g=goalsFor(y);
-  const d={at:{prod:g.at.prod,plan:g.at.plan,miete:g.at.miete,monthly:{...g.at.monthly}},emp:{}};
+  const d={at:{prod:g.at.prod,plan:g.at.plan,miete:g.at.miete,monthly:{...g.at.monthly},planMonthly:{...(g.at.planMonthly||{})}},emp:{}};
   for(const e of EMPLOYEES){ const x=g.emp[e]||{}; d.emp[e]={prod:+x.prod||0,miete:x.miete==null||x.miete===""?"":+x.miete,akq:+x.akq||0}; }
   return {d,src:g.src,from:g.from};
 }
@@ -9602,9 +9605,13 @@ function renderYearModal(){
       <label style="font-size:12px;color:var(--muted);font-weight:700">PLAN (Firmenvorgabe)<br>${inp("yr-at-plan",d.at.plan)}</label>
       <label style="font-size:12px;color:var(--muted);font-weight:700">Club.Weiss (Miete) Österreich<br>${inp("yr-at-miete",d.at.miete)}</label>
     </div>
-    <div style="font-size:12px;color:var(--muted);font-weight:700;margin:10px 0 4px">Monatsziele Österreich <button class="btn btn-ghost" id="yrMonthAuto" style="padding:2px 8px;font-size:11px;margin-left:6px">aus Jahresziel verteilen (Saisonkurve)</button></div>
+    <div style="font-size:12px;color:var(--wg-navy);font-weight:800;margin:12px 0 4px">① Persönliche Monatsziele Österreich <button class="btn btn-ghost" id="yrMonthAuto" style="padding:2px 8px;font-size:11px;margin-left:6px">aus Jahresziel verteilen (Saisonkurve)</button></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">${[1,2,3,4,5,6,7,8,9,10,11,12].map(m=>`<label style="font-size:11px;color:var(--muted);font-weight:700;text-align:center">${MONATE[m-1].slice(0,3)}<br><input type="number" min="0" step="1" class="yr-in yr-m" data-m="${m}" value="${d.at.monthly[m]??""}" style="width:76px"></label>`).join("")}</div>
     <div id="yrMonthSum" style="font-size:12px;margin-top:4px"></div>
+    <div style="font-size:12px;color:var(--wg-navy);font-weight:800;margin:12px 0 4px">② PLAN-Monatsziele Österreich (Firmenvorgabe) <button class="btn btn-ghost" id="yrPlanAuto" style="padding:2px 8px;font-size:11px;margin-left:6px">aus PLAN-Jahresziel verteilen (Saisonkurve)</button> <button class="btn btn-ghost" id="yrPlanClear" style="padding:2px 8px;font-size:11px">leeren</button></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${[1,2,3,4,5,6,7,8,9,10,11,12].map(m=>`<label style="font-size:11px;color:var(--muted);font-weight:700;text-align:center">${MONATE[m-1].slice(0,3)}<br><input type="number" min="0" step="1" class="yr-in yr-pm" data-m="${m}" value="${(d.at.planMonthly||{})[m]??""}" placeholder="Datei" style="width:76px"></label>`).join("")}</div>
+    <div id="yrPlanSum" style="font-size:12px;margin-top:4px"></div>
+    <div style="font-size:11.5px;color:var(--muted);margin-top:2px">Leere Monate = PLAN wie bisher aus der Tagesauswertung. Die Mitarbeiter tragen ihr persönliches Monatsziel selbst ein; ihr PLAN kommt aus den FH-Plänen der Tagesauswertung.</div>
 
     <div style="font-weight:800;color:var(--wg-navy);margin:16px 0 4px">👥 Je Mitarbeiter</div>
     <div style="overflow-x:auto"><table class="yr"><thead><tr><th>Mitarbeiter</th><th>Jahresziel Produktion</th><th>Club.Weiss-Ziel<br><span style="font-weight:600">(leer = kein Ziel)</span></th><th>Akquisestaffeln-Ziel</th></tr></thead><tbody>
@@ -9633,6 +9640,8 @@ function renderYearModal(){
   const sums=()=>{
     const ms=[...document.querySelectorAll("#yearModal .yr-m")].reduce((a,i)=>a+(+i.value||0),0), jp=+document.querySelector("#yearModal .yr-at-prod").value||0;
     $("yrMonthSum").innerHTML=`Summe Monatsziele <b>${fmt(ms)}</b>`+(Math.abs(ms-jp)>0?` <span style="color:var(--neg)">(Jahresziel ${fmt(jp)})</span>`:` <span style="color:var(--pos)">✓ = Jahresziel</span>`);
+    const pms=[...document.querySelectorAll("#yearModal .yr-pm")], pfill=pms.filter(i=>+i.value>0).length, psum=pms.reduce((a,i)=>a+(+i.value||0),0), pj=+document.querySelector("#yearModal .yr-at-plan").value||0;
+    $("yrPlanSum").innerHTML=!pfill?`<span style="color:var(--muted)">keine PLAN-Monatswerte hinterlegt – es gilt der PLAN aus der Tagesauswertung</span>`:`Summe PLAN-Monatsziele <b>${fmt(psum)}</b>`+(pfill<12?` <span style="color:var(--muted)">(${pfill} von 12 Monaten)</span>`:Math.abs(psum-pj)>0?` <span style="color:var(--neg)">(PLAN-Jahresziel ${fmt(pj)})</span>`:` <span style="color:var(--pos)">✓ = PLAN-Jahresziel</span>`);
     const col=(cls)=>[...document.querySelectorAll("#yearModal ."+cls)].reduce((a,i)=>a+(+i.value||0),0);
     const r=$("yrSumRow").children; r[1].textContent=fmt(col("yr-e-prod")); r[2].textContent=fmt(col("yr-e-miete")); r[3].textContent=fmt(col("yr-e-akq"));
   };
@@ -9641,13 +9650,17 @@ function renderYearModal(){
   $("yrCopyPrev").onclick=()=>{ const {d:pd}=yearDraftFor(y-1);
     document.querySelector("#yearModal .yr-at-prod").value=pd.at.prod; document.querySelector("#yearModal .yr-at-plan").value=pd.at.plan; document.querySelector("#yearModal .yr-at-miete").value=pd.at.miete;
     document.querySelectorAll("#yearModal .yr-m").forEach(i=>i.value=pd.at.monthly[i.dataset.m]??"");
+    document.querySelectorAll("#yearModal .yr-pm").forEach(i=>i.value=(pd.at.planMonthly||{})[i.dataset.m]??"");
     document.querySelectorAll("#yearModal tr[data-emp]").forEach(tr=>{ const x=pd.emp[tr.dataset.emp]||{}; tr.querySelector(".yr-e-prod").value=x.prod??0; tr.querySelector(".yr-e-miete").value=x.miete??""; tr.querySelector(".yr-e-akq").value=x.akq??0; });
     sums(); toast("Werte aus "+(y-1)+" übernommen – noch nicht gespeichert"); };
+  $("yrPlanAuto").onclick=()=>{ const pj=+document.querySelector("#yearModal .yr-at-plan").value||0; if(!pj){ toast("Bitte zuerst das PLAN-Jahresziel eingeben."); return; } const mm=atMonthlyFromYear(pj); document.querySelectorAll("#yearModal .yr-pm").forEach(i=>i.value=mm[i.dataset.m]); sums(); };
+  $("yrPlanClear").onclick=()=>{ document.querySelectorAll("#yearModal .yr-pm").forEach(i=>i.value=""); sums(); };
   $("yrMonthAuto").onclick=()=>{ const jp=+document.querySelector("#yearModal .yr-at-prod").value||0; const mm=atMonthlyFromYear(jp); document.querySelectorAll("#yearModal .yr-m").forEach(i=>i.value=mm[i.dataset.m]); sums(); };
   $("yrSave").onclick=async()=>{
     const num0=v=>v===""||v==null?null:Math.max(0,Math.round(+v));
     const g={at:{prod:num0(document.querySelector("#yearModal .yr-at-prod").value)||0,plan:num0(document.querySelector("#yearModal .yr-at-plan").value)||0,miete:num0(document.querySelector("#yearModal .yr-at-miete").value)||0,monthly:{}},emp:{}};
     document.querySelectorAll("#yearModal .yr-m").forEach(i=>{ g.at.monthly[i.dataset.m]=num0(i.value)||0; });
+    g.at.planMonthly={}; document.querySelectorAll("#yearModal .yr-pm").forEach(i=>{ const v=num0(i.value); if(v>0) g.at.planMonthly[i.dataset.m]=v; });
     document.querySelectorAll("#yearModal tr[data-emp]").forEach(tr=>{ g.emp[tr.dataset.emp]={prod:num0(tr.querySelector(".yr-e-prod").value)||0,miete:num0(tr.querySelector(".yr-e-miete").value),akq:num0(tr.querySelector(".yr-e-akq").value)||0}; });
     if(!(g.at.prod>0)){ $("yrHint").textContent="Bitte das Jahresziel Österreich eingeben."; return; }
     const aj2=[...document.querySelectorAll("#yearModal .yr-aj")].map(i=>+i.value).filter(v=>v>2000&&v<2100);
@@ -9862,7 +9875,10 @@ function renderGoals(){
   // Monatsziel (Plan): Österreich aus Datei, Mitarbeiter aus FH-Jahresplänen (÷ 12)
   const isAT=currentEmp===AT_GESAMT;
   const planJahrGL=(s.glPlan&&s.glPlan[glKey(currentEmp)])||0;
-  const planMonat=isAT?(s.planMonat||Math.round((s.glPlan?s.glPlan[AT_KEY]:0)/12)):Math.round(planJahrGL/12);
+  // PLAN Monat Österreich: im Admin-Tool hinterlegter Wert (Jahreswechsel &
+  // Ziele) vor dem Wert aus der Tagesauswertung.
+  const planMAdmin=isAT?(((goalsFor(s.jahr).at||{}).planMonthly||{})[s.monat]||null):null;
+  const planMonat=isAT?(planMAdmin||s.planMonat||Math.round((s.glPlan?s.glPlan[AT_KEY]:0)/12)):Math.round(planJahrGL/12);
   const hrMonat=isAT&&s.ewrMonat?{val:s.ewrMonat,lbl:"Monatsende",stand:standM,vsLbl:"vom Plan"}
                                 :{val:hrMe,lbl:"Monatsende",stand:standM};
   // Karte 3: Österreich = Monatsziel (Plan) · Mitarbeiter = Vergleich zum Vorjahresmonat
