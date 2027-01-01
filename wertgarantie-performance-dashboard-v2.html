@@ -9532,6 +9532,9 @@ function akqJahr(){
   if(c.mode==="fixed"&&+c.year) return +c.year;
   const md=/^\d{2}-\d{2}$/.test(c.switchMd||"")?c.switchMd:"02-01";
   const t=todayLocalIso(), cal=+t.slice(0,4);
+  // "Jetzt schon umstellen" (Admin-Button) gilt nur für dieses Kalenderjahr -
+  // im nächsten Jahr greift wieder die Automatik.
+  if(+c.earlyYear===cal) return cal;
   return t<cal+"-"+md?cal-1:cal;
 }
 function akqZielFor(emp,y){ const v=empGoal(goalsFor(y),emp,"akq"); return v||0; }
@@ -9582,7 +9585,7 @@ function renderYearModal(){
     <div class="yr-box">
       <div style="font-weight:800;color:var(--wg-navy);margin-bottom:6px">Stand Jahreswechsel</div>
       <div class="yr-st">📊 Auswertungsjahr laut letzter Einspielung: <b>${rep}</b>${s0&&s0.vortag?` (Stand ${fmtDate(s0.vortag)})`:""} – Vorjahr (VJ) in allen Auswertungen: <b>${rep-1}</b>. Das neue Jahr beginnt automatisch mit der ersten Auswertung des neuen Jahres.</div>
-      <div class="yr-st">🏅 Akquisestaffeln werden derzeit für <b>${AY}</b> angezeigt.</div>
+      <div class="yr-st">🏅 Akquisestaffeln werden derzeit für <b>${AY}</b> angezeigt${c.mode==="fixed"?" (fest eingestellt)":+c.earlyYear===cal?" (vorzeitig umgestellt)":AY<cal?` – automatische Umstellung auf ${cal} am ${md.slice(3,5)}.${md.slice(0,2)}.${cal}`:""}.</div>
       ${years.filter(yy=>yy>=rep&&yy<=Math.max(rep,cal)).map(yy=>`<div class="yr-st">${has(yy)?"✅":"⚠️"} Ziele ${yy}: ${has(yy)?"hinterlegt":yy<=2026?"bisherige feste Ziele (employees)":"<b style='color:var(--neg)'>noch nicht hinterlegt</b> – bis dahin werden die Ziele "+(goalsFor(yy).from||"des Vorjahres")+" angezeigt"}</div>`).join("")}
     </div>
 
@@ -9617,11 +9620,15 @@ function renderYearModal(){
 
     <div class="yr-box" style="margin-top:18px">
       <div style="font-weight:800;color:var(--wg-navy);margin-bottom:6px">🏅 Akquisestaffeln – Umstellung aufs neue Jahr</div>
-      <label class="yr-st"><input type="radio" name="yrAkqMode" value="auto"${c.mode!=="fixed"?" checked":""}> automatisch: bis zum <input id="yrAkqMd" value="${md.slice(3,5)}.${md.slice(0,2)}." style="width:70px;border:2px solid var(--line);border-radius:8px;padding:4px 6px;font:inherit;text-align:center"> noch das Vorjahr anzeigen (Standard 01.02. – die Akquise-Einspielung für Dezember kommt im Jänner), danach das laufende Jahr</label>
-      <label class="yr-st"><input type="radio" name="yrAkqMode" value="fixed"${c.mode==="fixed"?" checked":""}> fest auf Jahr <select id="yrAkqYear" style="padding:4px 8px;font-weight:700">${[cal-1,cal,cal+1].map(yy=>`<option${(+c.year||AY)===yy?" selected":""}>${yy}</option>`).join("")}</select></label>
+      <label class="yr-st" style="cursor:pointer"><input type="radio" name="yrAkqMode" style="width:16px;height:16px;margin:0 6px 0 0;display:inline-block;vertical-align:middle" value="auto"${c.mode!=="fixed"?" checked":""}> automatisch: bis zum <input id="yrAkqMd" value="${md.slice(3,5)}.${md.slice(0,2)}." style="width:70px;border:2px solid var(--line);border-radius:8px;padding:4px 6px;font:inherit;text-align:center"> noch das Vorjahr anzeigen (Standard 01.02. – die Akquise-Einspielung für Dezember kommt im Jänner), danach das laufende Jahr</label>
+      <label class="yr-st" style="cursor:pointer"><input type="radio" name="yrAkqMode" style="width:16px;height:16px;margin:0 6px 0 0;display:inline-block;vertical-align:middle" value="fixed"${c.mode==="fixed"?" checked":""}> dauerhaft fest auf Jahr <select id="yrAkqYear" style="padding:4px 8px;font-weight:700">${[cal-1,cal,cal+1].map(yy=>`<option${(+c.year||AY)===yy?" selected":""}>${yy}</option>`).join("")}</select></label>
       <div class="yr-st" style="color:var(--muted)">Gilt für die Kachel „Akquisestaffeln“, „Akquise ohne Produktion“, Akquise-/Aktivierungsquote und die Akquise-Jahre. Aktuell angezeigt: <b>${AY}</b>.</div>
       <div class="yr-st" style="color:var(--muted)">Stufen, die in einem Jahr erreicht wurden, zählen nur in diesem Jahr und können später nicht noch einmal erreicht werden – beim Einspielen bleibt immer das erste Erreichungsdatum gespeichert.</div>
-      <button class="btn btn-blue" id="yrAkqSave" style="margin-top:6px">💾 Akquise-Einstellung speichern</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+        <button class="btn btn-blue" id="yrAkqSave">💾 Akquise-Einstellung speichern</button>
+        ${c.mode!=="fixed"&&AY<cal?`<button class="btn btn-ghost" id="yrAkqNow" style="border:2px solid var(--wg-blue)">⏩ Jetzt schon auf ${cal} umstellen</button>`:""}
+        ${c.mode!=="fixed"&&+c.earlyYear===cal?`<button class="btn btn-ghost" id="yrAkqUndo">↩ Zurück auf ${cal-1} (automatisch ab ${md.slice(3,5)}.${md.slice(0,2)}.)</button>`:""}
+      </div>
     </div>`;
   const sums=()=>{
     const ms=[...document.querySelectorAll("#yearModal .yr-m")].reduce((a,i)=>a+(+i.value||0),0), jp=+document.querySelector("#yearModal .yr-at-prod").value||0;
@@ -9650,11 +9657,18 @@ function renderYearModal(){
     try{ await stSet("year_cfg",JSON.stringify(next)); yearCfg=next; $("yrHint").textContent=""; toast("Ziele "+y+" gespeichert ✓"); applyYearGoals(); render(); renderYearModal(); }
     catch(e){ $("yrHint").textContent="Speichern fehlgeschlagen: "+(e.message||e); }
   };
+  const akqSet=async(patch,msg)=>{
+    const next={...yearCfg,akq:{...(yearCfg.akq||{}),...patch}};
+    try{ await stSet("year_cfg",JSON.stringify(next)); yearCfg=next; toast(msg+" – angezeigt wird jetzt "+akqJahr()); render(); renderYearModal(); }
+    catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
+  };
+  if($("yrAkqNow")) $("yrAkqNow").onclick=()=>{ if(confirm("Akquisestaffeln, Akquise-Jahre und „Akquise ohne Produktion“ jetzt schon auf "+cal+" umstellen?\n\nGilt nur für "+cal+" – nächstes Jahr wieder automatisch.")) akqSet({mode:"auto",earlyYear:cal},"Akquise auf "+cal+" umgestellt ✓"); };
+  if($("yrAkqUndo")) $("yrAkqUndo").onclick=()=>akqSet({earlyYear:null},"Vorzeitige Umstellung zurückgenommen ✓");
   $("yrAkqSave").onclick=async()=>{
     const mode=(document.querySelector('input[name="yrAkqMode"]:checked')||{}).value||"auto";
     const mm=String($("yrAkqMd").value||"").match(/^(\d{1,2})\.(\d{1,2})\.?$/);
     if(mode==="auto"&&!mm){ toast("Bitte den Umstellungstag als TT.MM. eingeben."); return; }
-    const akq={mode,switchMd:mm?String(mm[2]).padStart(2,"0")+"-"+String(mm[1]).padStart(2,"0"):"02-01",year:mode==="fixed"?+$("yrAkqYear").value:null};
+    const akq={mode,switchMd:mm?String(mm[2]).padStart(2,"0")+"-"+String(mm[1]).padStart(2,"0"):"02-01",year:mode==="fixed"?+$("yrAkqYear").value:null,earlyYear:(yearCfg.akq||{}).earlyYear||null};
     const next={...yearCfg,akq};
     try{ await stSet("year_cfg",JSON.stringify(next)); yearCfg=next; toast("Akquise-Einstellung gespeichert ✓ – angezeigt wird jetzt "+akqJahr()); render(); renderYearModal(); }
     catch(e){ toast("Speichern fehlgeschlagen: "+(e.message||e)); }
