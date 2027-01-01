@@ -6440,6 +6440,14 @@ async function handleMieteFile(files){
 }
 
 function mergeSnapshot(snap){
+  // PLAN-Monatswert (Firmenvorgabe) je Monat merken (Jahreswechsel & Ziele:
+  // "aus Auswertung übernehmen", Nutzervorgabe 01.01.2027) - letzter Stand
+  // eines Monats gewinnt.
+  if(snap&&snap.jahr&&snap.monat&&snap.planMonat>0&&snap.planQuelle==="datei"){
+    if(!state.planMonatHist) state.planMonatHist={};
+    const ym=snap.jahr+"-"+String(snap.monat).padStart(2,"0"), ex=state.planMonatHist[ym];
+    if(!ex||(snap.date||"")>=(ex.date||"")) state.planMonatHist[ym]={plan:snap.planMonat,date:snap.date||null};
+  }
   // Tageshistorie fortschreiben (Prod. Vortag → unter Vortagsdatum ablegen)
   if(!state.dailyGLTotals) state.dailyGLTotals={};
   for(const [k,g] of Object.entries(snap.gl)){
@@ -9403,6 +9411,11 @@ function migrateState(){
   if(!state.dailyAKPbf){ state.dailyAKPbf={}; changed=true; }
   if(!state.akpBfLast){ state.akpBfLast={}; changed=true; }
   if(!state.dailyFHTotals){ state.dailyFHTotals={}; changed=true; }
+  if(!state.planMonatHist){ state.planMonatHist={}; changed=true; }
+  if(L.jahr&&L.monat&&L.planMonat>0&&L.planQuelle==="datei"){
+    const ym=L.jahr+"-"+String(L.monat).padStart(2,"0");
+    if(!state.planMonatHist[ym]){ state.planMonatHist[ym]={plan:L.planMonat,date:L.date||null}; changed=true; }
+  }
   if(L.glPlan==null){
     L.glPlan={}; L.glPlan[AT_KEY]=0;
     for(const f of Object.values(L.fh||{})){
@@ -9608,10 +9621,10 @@ function renderYearModal(){
     <div style="font-size:12px;color:var(--wg-navy);font-weight:800;margin:12px 0 4px">① Persönliche Monatsziele Österreich <button class="btn btn-ghost" id="yrMonthAuto" style="padding:2px 8px;font-size:11px;margin-left:6px">aus Jahresziel verteilen (Saisonkurve)</button></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">${[1,2,3,4,5,6,7,8,9,10,11,12].map(m=>`<label style="font-size:11px;color:var(--muted);font-weight:700;text-align:center">${MONATE[m-1].slice(0,3)}<br><input type="number" min="0" step="1" class="yr-in yr-m" data-m="${m}" value="${d.at.monthly[m]??""}" style="width:76px"></label>`).join("")}</div>
     <div id="yrMonthSum" style="font-size:12px;margin-top:4px"></div>
-    <div style="font-size:12px;color:var(--wg-navy);font-weight:800;margin:12px 0 4px">② PLAN-Monatsziele Österreich (Firmenvorgabe) <button class="btn btn-ghost" id="yrPlanAuto" style="padding:2px 8px;font-size:11px;margin-left:6px">aus PLAN-Jahresziel verteilen (Saisonkurve)</button> <button class="btn btn-ghost" id="yrPlanClear" style="padding:2px 8px;font-size:11px">leeren</button></div>
+    <div style="font-size:12px;color:var(--wg-navy);font-weight:800;margin:12px 0 4px">② PLAN-Monatsziele Österreich (Firmenvorgabe) <button class="btn btn-ghost" id="yrPlanAuto" style="padding:2px 8px;font-size:11px;margin-left:6px">aus PLAN-Jahresziel verteilen (Saisonkurve)</button> <button class="btn btn-ghost" id="yrPlanFile" style="padding:2px 8px;font-size:11px">aus Auswertung übernehmen</button> <button class="btn btn-ghost" id="yrPlanClear" style="padding:2px 8px;font-size:11px">leeren</button></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">${[1,2,3,4,5,6,7,8,9,10,11,12].map(m=>`<label style="font-size:11px;color:var(--muted);font-weight:700;text-align:center">${MONATE[m-1].slice(0,3)}<br><input type="number" min="0" step="1" class="yr-in yr-pm" data-m="${m}" value="${(d.at.planMonthly||{})[m]??""}" placeholder="Datei" style="width:76px"></label>`).join("")}</div>
     <div id="yrPlanSum" style="font-size:12px;margin-top:4px"></div>
-    <div style="font-size:11.5px;color:var(--muted);margin-top:2px">Leere Monate = PLAN wie bisher aus der Tagesauswertung. Die Mitarbeiter tragen ihr persönliches Monatsziel selbst ein; ihr PLAN kommt aus den FH-Plänen der Tagesauswertung.</div>
+    <div style="font-size:11.5px;color:var(--muted);margin-top:2px">Leere Monate = PLAN wie bisher automatisch aus der Tagesauswertung. „aus Auswertung übernehmen“ trägt die PLAN-Werte aller Monate ein, für die schon eine Auswertung vorliegt (${Object.keys(state.planMonatHist||{}).filter(k=>k.startsWith(y+"-")).length} von 12 für ${y}). Die Mitarbeiter tragen ihr persönliches Monatsziel selbst ein; ihr PLAN kommt aus den FH-Plänen der Tagesauswertung.</div>
 
     <div style="font-weight:800;color:var(--wg-navy);margin:16px 0 4px">👥 Je Mitarbeiter</div>
     <div style="overflow-x:auto"><table class="yr"><thead><tr><th>Mitarbeiter</th><th>Jahresziel Produktion</th><th>Club.Weiss-Ziel<br><span style="font-weight:600">(leer = kein Ziel)</span></th><th>Akquisestaffeln-Ziel</th></tr></thead><tbody>
@@ -9654,6 +9667,11 @@ function renderYearModal(){
     document.querySelectorAll("#yearModal tr[data-emp]").forEach(tr=>{ const x=pd.emp[tr.dataset.emp]||{}; tr.querySelector(".yr-e-prod").value=x.prod??0; tr.querySelector(".yr-e-miete").value=x.miete??""; tr.querySelector(".yr-e-akq").value=x.akq??0; });
     sums(); toast("Werte aus "+(y-1)+" übernommen – noch nicht gespeichert"); };
   $("yrPlanAuto").onclick=()=>{ const pj=+document.querySelector("#yearModal .yr-at-plan").value||0; if(!pj){ toast("Bitte zuerst das PLAN-Jahresziel eingeben."); return; } const mm=atMonthlyFromYear(pj); document.querySelectorAll("#yearModal .yr-pm").forEach(i=>i.value=mm[i.dataset.m]); sums(); };
+  $("yrPlanFile").onclick=()=>{
+    const h=state.planMonatHist||{}; let n=0;
+    document.querySelectorAll("#yearModal .yr-pm").forEach(i=>{ const e=h[y+"-"+String(i.dataset.m).padStart(2,"0")]; if(e&&e.plan>0){ i.value=Math.round(e.plan); n++; } });
+    sums(); toast(n?`PLAN aus der Auswertung übernommen: ${n} Monat(e) ✓ – noch nicht gespeichert`:`Für ${y} liegt noch keine Auswertung mit PLAN vor.`);
+  };
   $("yrPlanClear").onclick=()=>{ document.querySelectorAll("#yearModal .yr-pm").forEach(i=>i.value=""); sums(); };
   $("yrMonthAuto").onclick=()=>{ const jp=+document.querySelector("#yearModal .yr-at-prod").value||0; const mm=atMonthlyFromYear(jp); document.querySelectorAll("#yearModal .yr-m").forEach(i=>i.value=mm[i.dataset.m]); sums(); };
   $("yrSave").onclick=async()=>{
