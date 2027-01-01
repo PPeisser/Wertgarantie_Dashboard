@@ -7035,11 +7035,39 @@ async function processPendingImports(){
 // Admin-Panel-Upload (handleAkqStaffelFile) UND vom automatischen Mail-
 // Import (processPendingImports), analog zu upsertFhSegmentierung/
 // upsertMieteData/etc.
+// Jahreswechsel 2026/27 (Nutzervorgabe 01.01.2027): eine Stufe, die schon
+// erreicht wurde (z.B. 2026), kann in einem späteren Jahr nicht noch einmal
+// erreicht werden. Bisher wurden die Stufen je Händler komplett durch die
+// Datei ersetzt - fehlt in einer neuen Jahresdatei das alte Erreichungsdatum
+// oder steht dort ein späteres, wäre die Stufe im neuen Jahr erneut gezählt
+// worden. Daher: bereits gespeicherte Erreichungsdaten bleiben, bei zwei
+// Daten gilt das frühere.
+function akqStaffelYm(v){ const m=String(v||"").match(/^(\d{1,2})\/(\d{2,4})$/); if(!m) return null; const y=m[2].length===2?2000+ +m[2]:+m[2]; return y*100+ +m[1]; }
+function mergeAkqStaffeln(oldS,newS){
+  const n=Math.max((oldS||[]).length,(newS||[]).length,AKQ_STAFFEL_THRESHOLDS.length), out=[];
+  for(let i=0;i<n;i++){
+    const o=(oldS||[])[i]||null, v=(newS||[])[i]||null;
+    if(!o){ out.push(v); continue; }
+    if(!v){ out.push(o); continue; }
+    const a=akqStaffelYm(o), b=akqStaffelYm(v);
+    out.push(a!=null&&b!=null&&a<b?o:v);
+  }
+  while(out.length>AKQ_STAFFEL_THRESHOLDS.length&&out[out.length-1]==null) out.pop();
+  return out;
+}
 async function upsertAkqStaffeln(rows){
   const CHUNK=500;
+  // bisher gespeicherte Stufen laden (für mergeAkqStaffeln)
+  const prev={};
+  for(let i=0;i<rows.length;i+=CHUNK){
+    const nrs=rows.slice(i,i+CHUNK).map(r=>r.fh_nr);
+    const { data, error }=await sb.from("fh_contacts").select("fh_nr,akq_staffeln").in("fh_nr",nrs);
+    if(error) throw error;
+    for(const r of data||[]) if(Array.isArray(r.akq_staffeln)) prev[r.fh_nr]=r.akq_staffeln;
+  }
   for(let i=0;i<rows.length;i+=CHUNK){
     const chunk=rows.slice(i,i+CHUNK).map(r=>({
-      fh_nr:r.fh_nr, akq_punkte:r.punkte, akq_staffeln:r.staffeln, akq_gl:r.gl, akq_name:r.name,
+      fh_nr:r.fh_nr, akq_punkte:r.punkte, akq_staffeln:mergeAkqStaffeln(prev[r.fh_nr],r.staffeln), akq_gl:r.gl, akq_name:r.name,
       updated_by:supaUser.id, updated_at:new Date().toISOString()
     }));
     const { error }=await sb.from("fh_contacts").upsert(chunk,{onConflict:"fh_nr"});
@@ -9521,7 +9549,7 @@ function akqProdYears(a){ return Object.keys(a||{}).filter(k=>/^p\d{4}$/.test(k)
 function akqProdSince(a,fromY){ return akqProdYears(a).filter(y=>!fromY||y>=fromY).reduce((s2,y)=>s2+akqProd(a,y),0); }
 
 function akqYearUiSync(){
-  const rep=reportYear(), ys=[rep-2,rep-1,rep];
+  const ys=aktQuoteJahre(akqJahr()).slice(-3);
   const btns=[...document.querySelectorAll("#akqYearTabs button")].filter(b=>b.dataset.y!=="alle");
   btns.forEach((b,i)=>{ if(i<3){ b.dataset.y=String(ys[i]); b.textContent=ys[i]; b.classList.remove("hidden"); } else b.classList.add("hidden"); });
   if(akqJahrFilter!=="alle"&&!ys.includes(+akqJahrFilter)){ akqJahrFilter="alle"; document.querySelectorAll("#akqYearTabs button").forEach(b=>b.classList.toggle("on",b.dataset.y==="alle")); }
@@ -9581,8 +9609,9 @@ function renderYearModal(){
       <tr id="yrSumRow" style="font-weight:800"><td>Summe</td><td></td><td></td><td></td></tr>
     </tbody></table></div>
 
-    <div style="font-weight:800;color:var(--wg-navy);margin:16px 0 4px">📈 Aktivierungs-/Akquisequote ${y}: FH-Anlagejahre</div>
-    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${[0,1,2].map(i=>`<input type="number" class="yr-in yr-aj" value="${aj[i]??""}" style="width:80px">`).join("")}<span style="font-size:12px;color:var(--muted)">Standard: die letzten drei Jahre (${y-2}/${y-1}/${y}); 2026 fix 2024/2025/2026 lt. Zieldefinition.</span></div>
+    <div style="font-weight:800;color:var(--wg-navy);margin:16px 0 4px">🤝 Akquise-Jahre ${y} <span style="font-weight:600;font-size:12px;color:var(--muted)">(Akquisequote, Aktivierungsquote, Jahres-Filter der Akquise-Liste)</span></div>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${[0,1,2].map(i=>`<input type="number" class="yr-in yr-aj" value="${aj[i]??""}" style="width:80px">`).join("")}<span style="font-size:12px;color:var(--muted)">Stellt sich automatisch um (${y-2}–${y}), hier abweichend festlegbar. 2026: 2024–2026.</span></div>
+    <div style="font-size:12px;color:var(--muted);margin-top:4px">Derzeit gültig: <b>${aktQuoteJahre(AY).join("/")}</b> (Akquise-Jahr ${AY}, wechselt mit den Akquisestaffeln).</div>
 
     <div style="display:flex;gap:8px;margin:14px 0 4px"><button class="btn btn-blue" id="yrSave">💾 Ziele ${y} speichern</button><span class="error" id="yrHint" style="align-self:center"></span></div>
 
@@ -9590,7 +9619,8 @@ function renderYearModal(){
       <div style="font-weight:800;color:var(--wg-navy);margin-bottom:6px">🏅 Akquisestaffeln – Umstellung aufs neue Jahr</div>
       <label class="yr-st"><input type="radio" name="yrAkqMode" value="auto"${c.mode!=="fixed"?" checked":""}> automatisch: bis zum <input id="yrAkqMd" value="${md.slice(3,5)}.${md.slice(0,2)}." style="width:70px;border:2px solid var(--line);border-radius:8px;padding:4px 6px;font:inherit;text-align:center"> noch das Vorjahr anzeigen (Standard 01.02. – die Akquise-Einspielung für Dezember kommt im Jänner), danach das laufende Jahr</label>
       <label class="yr-st"><input type="radio" name="yrAkqMode" value="fixed"${c.mode==="fixed"?" checked":""}> fest auf Jahr <select id="yrAkqYear" style="padding:4px 8px;font-weight:700">${[cal-1,cal,cal+1].map(yy=>`<option${(+c.year||AY)===yy?" selected":""}>${yy}</option>`).join("")}</select></label>
-      <div class="yr-st" style="color:var(--muted)">Gilt für die Kachel „Akquisestaffeln“, die Staffel-Liste und „Akquise ohne Produktion“. Aktuell angezeigt: <b>${AY}</b>.</div>
+      <div class="yr-st" style="color:var(--muted)">Gilt für die Kachel „Akquisestaffeln“, „Akquise ohne Produktion“, Akquise-/Aktivierungsquote und die Akquise-Jahre. Aktuell angezeigt: <b>${AY}</b>.</div>
+      <div class="yr-st" style="color:var(--muted)">Stufen, die in einem Jahr erreicht wurden, zählen nur in diesem Jahr und können später nicht noch einmal erreicht werden – beim Einspielen bleibt immer das erste Erreichungsdatum gespeichert.</div>
       <button class="btn btn-blue" id="yrAkqSave" style="margin-top:6px">💾 Akquise-Einstellung speichern</button>
     </div>`;
   const sums=()=>{
@@ -9615,7 +9645,8 @@ function renderYearModal(){
     if(!(g.at.prod>0)){ $("yrHint").textContent="Bitte das Jahresziel Österreich eingeben."; return; }
     const aj2=[...document.querySelectorAll("#yearModal .yr-aj")].map(i=>+i.value).filter(v=>v>2000&&v<2100);
     const next={...yearCfg,goals:{...yearCfg.goals,[String(y)]:g},aktJahre:{...yearCfg.aktJahre}};
-    if(aj2.length) next.aktJahre[String(y)]=[...new Set(aj2)].sort(); else delete next.aktJahre[String(y)];
+    const dflt=y<=2026?[2024,2025,2026]:[y-2,y-1,y], aj3=[...new Set(aj2)].sort();
+    if(aj3.length&&aj3.join()!==dflt.join()) next.aktJahre[String(y)]=aj3; else delete next.aktJahre[String(y)];
     try{ await stSet("year_cfg",JSON.stringify(next)); yearCfg=next; $("yrHint").textContent=""; toast("Ziele "+y+" gespeichert ✓"); applyYearGoals(); render(); renderYearModal(); }
     catch(e){ $("yrHint").textContent="Speichern fehlgeschlagen: "+(e.message||e); }
   };
@@ -10179,7 +10210,7 @@ function aktivierungsquoteLive(emp){
 function akquisequoteAtGesamt(){
   const s=state.latest; if(!s||!s.akq) return null;
   let angelegt=0,aktiv=0;
-  const jj=aktQuoteJahre(reportYear());
+  const jj=aktQuoteJahre(akqJahr());
   for(const a of s.akq){
     if(!jj.includes(a.beginnJahr)) continue;
     angelegt++;
@@ -10200,10 +10231,10 @@ function renderAktivierungsquoteBar(){
     const pct=r.quote*100, good=pct>=80;
     box.innerHTML=`<div class="akq-bar">
       <div class="akq-bar-top">
-        <span style="font-size:12.5px;font-weight:800;color:var(--wg-navy)">🎯 Akquisequote (FH ${aktQuoteJahre(reportYear()).join("/")})</span>
+        <span style="font-size:12.5px;font-weight:800;color:var(--wg-navy)">🎯 Akquisequote (FH ${aktQuoteJahre(akqJahr()).join("/")})</span>
         <div class="akq-bar-num"><span class="akq-bar-pct" style="color:${good?"var(--pos)":"var(--neg)"}">${pct.toFixed(1).replace(".",",")} %</span></div>
       </div>
-      <span class="akq-bar-sub">Österreich gesamt · ${fmt(r.aktiv)} von ${fmt(r.angelegt)} angelegten FH mit Produktion (egal wann, ${Math.min(...aktQuoteJahre(reportYear()))}-${reportYear()})</span>
+      <span class="akq-bar-sub">Österreich gesamt · ${fmt(r.aktiv)} von ${fmt(r.angelegt)} angelegten FH mit Produktion (egal wann, ${Math.min(...aktQuoteJahre(akqJahr()))}-${Math.max(...aktQuoteJahre(akqJahr()))})</span>
       <div class="akq-bar-track"><div class="akq-bar-fill" style="width:${Math.min(pct,100)}%;background:${good?"var(--pos)":"var(--neg)"}"></div></div>
     </div>`;
     return;
@@ -10213,7 +10244,7 @@ function renderAktivierungsquoteBar(){
   const pct=live.quote*100, good=pct>=80;
   box.innerHTML=`<div class="akq-bar">
     <div class="akq-bar-top">
-      <span style="font-size:12.5px;font-weight:800;color:var(--wg-navy)">🎯 Aktivierungsquote (FH ${aktQuoteJahre(reportYear()).join("/")})</span>
+      <span style="font-size:12.5px;font-weight:800;color:var(--wg-navy)">🎯 Aktivierungsquote (FH ${aktQuoteJahre(akqJahr()).join("/")})</span>
       <div class="akq-bar-num"><span class="akq-bar-pct" style="color:${good?"var(--pos)":"var(--neg)"}">${pct.toFixed(1).replace(".",",")} %</span></div>
     </div>
     <span class="akq-bar-sub">${escapeHtml(currentEmp)} · Ziel mind. 80 % · lt. Auswertung "PO + AKQ" · Stand: ${fmtDate(live.date)}</span>
